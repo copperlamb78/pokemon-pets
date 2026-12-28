@@ -719,6 +719,62 @@ describe('SaveManager', () => {
 
     // ── Atomic writes ───────────────────────────────────────────────────
 
+    describe('card data', () => {
+        const charmander = { name: 'A', specie: 'Charmander', color: 'generation 1', hp: 50, stamina: 50, friendship: 60 };
+
+        function load(saveData: Record<string, unknown>): void {
+            vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(saveData));
+            manager.loadGame();
+        }
+
+        it('migrates an older save, keeping its pets and granting starter packs', () => {
+            load(completeSave({ pets: [charmander] }));
+            expect(manager.save.pets).toEqual([charmander]);
+            expect(manager.save.cards).toEqual({
+                owned: {}, seen: {}, unlockedLines: { charmander: 1 }, packsOpened: 0, freePacks: 3,
+            });
+        });
+
+        it('does not grant starter packs again once migrated', () => {
+            const cards = { owned: {}, seen: {}, unlockedLines: {}, packsOpened: 3, freePacks: 0 };
+            load(completeSave({ cards }));
+            expect(manager.save.cards).toEqual(cards);
+            expect(fs.writeFileSync).not.toHaveBeenCalled();
+        });
+
+        it('rebuilds damaged card data from the pets without free packs', () => {
+            load(completeSave({ pets: [charmander], cards: 'broken' }));
+            expect(manager.save.cards.unlockedLines).toEqual({ charmander: 1 });
+            expect(manager.save.cards.freePacks).toBe(0);
+        });
+
+        it('migrates legacy pets.json players', () => {
+            vi.mocked(fs.readFileSync).mockImplementation(file => {
+                if (String(file).endsWith('pets.json')) { return JSON.stringify([charmander]); }
+                throw Object.assign(new Error('Missing'), { code: 'ENOENT' });
+            });
+            manager.loadGame();
+            expect(manager.save.cards.unlockedLines).toEqual({ charmander: 1 });
+            expect(manager.save.cards.freePacks).toBe(3);
+        });
+
+        it('initializes the daily wild gold silently and repairs bad values', () => {
+            const cards = { owned: {}, seen: {}, unlockedLines: {}, packsOpened: 0, freePacks: 0 };
+            load(completeSave({ cards }));
+            expect(manager.save.wildGold).toEqual({ date: '', amount: 0 });
+            expect(fs.writeFileSync).not.toHaveBeenCalled();
+            load(completeSave({ cards, wildGold: { date: '2026-12-28', amount: 'x' } }));
+            expect(manager.save.wildGold).toEqual({ date: '2026-12-28', amount: 0 });
+        });
+
+        it('unlocks the line of an added pet and keeps it after removal', () => {
+            manager.addPet({ ...charmander });
+            manager.removePet(0);
+            expect(manager.save.cards.unlockedLines).toEqual({ charmander: 1 });
+            manager.cancelPendingSave();
+        });
+    });
+
     describe('atomic writes', () => {
         it('writes to a temp file and renames it over the save', () => {
             vi.mocked(fs.writeFileSync).mockImplementation(() => {});

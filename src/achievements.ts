@@ -50,7 +50,7 @@ export { defaultProgress, defaultCalendar } from './models';
 export const Achievements: readonly AchievementDef[] = [
     // Row 0 - Kanto: first steps
     { id: 'boulder', name: 'Boulder Badge', title: 'First Partner', description: 'Welcome your first Pokémon.', col: 0, row: 0, metric: 'petsSummoned', target: 1, reward: { gold: 100 } },
-    { id: 'cascade', name: 'Cascade Badge', title: 'Sweet Tooth', description: 'Feed a Rare Candy.', col: 1, row: 0, metric: 'candyFed', target: 1, reward: { gold: 100 } },
+    { id: 'cascade', name: 'Cascade Badge', title: 'Sweet Tooth', description: 'Use a card or a Rare Candy.', col: 1, row: 0, metric: 'levelItemsUsed', target: 1, reward: { gold: 100 } },
     { id: 'thunder', name: 'Thunder Badge', title: 'Gotcha!', description: 'Catch a wild Pokémon.', col: 2, row: 0, metric: 'wildCaught', target: 1, reward: { gold: 100 } },
     { id: 'rainbow', name: 'Rainbow Badge', title: 'Green Thumb', description: 'Harvest your first berries.', col: 3, row: 0, metric: 'berriesHarvested', target: 1, reward: { gold: 100 } },
     { id: 'soul', name: 'Soul Badge', title: 'Fetch!', description: 'Have a Pokémon catch the ball.', col: 4, row: 0, metric: 'ballCatches', target: 1, reward: { gold: 100 } },
@@ -61,7 +61,7 @@ export const Achievements: readonly AchievementDef[] = [
     // Row 1 - Johto: getting into it
     { id: 'zephyr', name: 'Zephyr Badge', title: 'Warming Up', description: 'Reach a 3-day coding streak.', col: 0, row: 1, metric: 'longestStreak', target: 3, reward: { gold: 200 } },
     { id: 'hive', name: 'Hive Badge', title: 'Sower', description: 'Plant 5 seeds.', col: 1, row: 1, metric: 'plantsPlanted', target: 5, reward: { gold: 200 } },
-    { id: 'plain', name: 'Plain Badge', title: 'Candy Shop', description: 'Feed 25 Rare Candies.', col: 2, row: 1, metric: 'candyFed', target: 25, reward: { gold: 200 } },
+    { id: 'plain', name: 'Plain Badge', title: 'Candy Shop', description: 'Use 25 cards or Rare Candies.', col: 2, row: 1, metric: 'levelItemsUsed', target: 25, reward: { gold: 200 } },
     { id: 'fog', name: 'Fog Badge', title: 'Field Researcher', description: 'Catch 10 wild Pokémon.', col: 3, row: 1, metric: 'wildCaught', target: 10, reward: { gold: 200 } },
     { id: 'storm', name: 'Storm Badge', title: 'Shipped It', description: 'Earn your first git push reward.', col: 4, row: 1, metric: 'pushes', target: 1, reward: { gold: 200 } },
     { id: 'mineral', name: 'Mineral Badge', title: 'Piggy Bank', description: 'Earn 5,000 gold in total.', col: 5, row: 1, metric: 'goldEarnedTotal', target: 5000, reward: { gold: 250 } },
@@ -85,7 +85,7 @@ export const Achievements: readonly AchievementDef[] = [
     { id: 'fen', name: 'Fen Badge', title: 'Big Spender', description: 'Spend 10,000 gold in total.', col: 3, row: 3, metric: 'goldSpentTotal', target: 10000, reward: { gold: 500 } },
     { id: 'relic', name: 'Relic Badge', title: 'Stone Cutter', description: 'Evolve a Pokémon with an evolution stone.', col: 4, row: 3, metric: 'stoneEvolutions', target: 1, reward: { gold: 500 } },
     { id: 'mine', name: 'Mine Badge', title: 'Gold Rush', description: 'Earn 25,000 gold in total.', col: 5, row: 3, metric: 'goldEarnedTotal', target: 25000, reward: { gold: 600 } },
-    { id: 'icicle', name: 'Icicle Badge', title: 'Sugar Rush', description: 'Feed 100 Rare Candies.', col: 6, row: 3, metric: 'candyFed', target: 100, reward: { gold: 500 } },
+    { id: 'icicle', name: 'Icicle Badge', title: 'Sugar Rush', description: 'Use 100 cards or Rare Candies.', col: 6, row: 3, metric: 'levelItemsUsed', target: 100, reward: { gold: 500 } },
     { id: 'beacon', name: 'Beacon Badge', title: 'Trusted Trainer', description: 'Reach 200 friendship with a Pokémon.', col: 7, row: 3, metric: 'maxFriendshipReached', target: 200, reward: { gold: 500 } },
 
     // Row 4 - Orange League + B2W2: specialists
@@ -110,7 +110,7 @@ export const Achievements: readonly AchievementDef[] = [
     { id: 'bug', name: 'Bug Badge', title: 'Master Tracker', description: 'Catch 100 wild Pokémon.', col: 0, row: 6, metric: 'wildCaught', target: 100, reward: { gold: 2000 } },
     { id: 'cliff', name: 'Cliff Badge', title: 'Archivist', description: 'Own 30 different Pokémon forms.', col: 1, row: 6, metric: 'distinctFormsOwned', target: 30, reward: { gold: 2000 } },
     { id: 'rumble', name: 'Rumble Badge', title: 'Eevee Fanatic', description: 'Own all 8 Eevee evolutions.', col: 2, row: 6, metric: 'eeveeFormsOwned', target: 8, reward: { gold: 3000 } },
-    { id: 'plant', name: 'Plant Badge', title: 'Candy Factory', description: 'Feed 500 Rare Candies.', col: 3, row: 6, metric: 'candyFed', target: 500, reward: { gold: 2000 } },
+    { id: 'plant', name: 'Plant Badge', title: 'Candy Factory', description: 'Use 500 cards or Rare Candies.', col: 3, row: 6, metric: 'levelItemsUsed', target: 500, reward: { gold: 2000 } },
     { id: 'voltage', name: 'Voltage Badge', title: 'Deploy Legend', description: 'Earn 100 git push rewards.', col: 4, row: 6, metric: 'pushes', target: 100, reward: { gold: 3000 } },
     { id: 'fairy', name: 'Fairy Badge', title: 'Level Cap', description: 'Raise a Pokémon to level 100.', col: 5, row: 6, metric: 'maxLevelReached', target: 100, reward: { gold: 3000 } },
     { id: 'psychic', name: 'Psychic Badge', title: 'Daily Devotion', description: 'Claim 100 daily calendar rewards.', col: 6, row: 6, metric: 'calendarDaysClaimed', target: 100, reward: { gold: 3000 } },
@@ -201,6 +201,7 @@ export function updateHighWaterMarks(save: Save): void {
 export function computeMetrics(save: Save): Record<string, number> {
     const progress = save.progress;
     const metrics: Record<string, number> = { ...progress.counters };
+    metrics.levelItemsUsed = (progress.counters.candyFed ?? 0) + (progress.counters.cardsUsed ?? 0);
     metrics.distinctFormsOwned = Object.keys(progress.formsOwned).length;
     metrics.eeveeFormsOwned = EEVEELUTIONS.filter(form => progress.formsOwned[form]).length;
     metrics.longestStreak = save.streak?.longestStreak ?? 0;

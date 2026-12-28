@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { Decoration, Pet, PlantInstance, Save, SAVE_VERSION, MAX_CANDY_FED, VALID_MULCH_IDS, defaultCalendar, defaultProgress, getMaxHp, getMaxStamina } from './models';
 import { PlantTypes, Pokemons } from './game-data';
 import { Achievements } from './achievements';
+import { migrateCards, sanitizeCards, unlockSpecies } from './cards';
+import { sanitizeWildGold } from './economy';
 import { log } from './log';
 import { SaveLock, checkLegacyLock } from './save-lock';
 
@@ -156,6 +158,7 @@ export class SaveManager {
         return [
             this.validateMoney(), this.validatePets(), this.validateDecoration(),
             this.validatePlants(), this.validateInventory(), this.validateMeta(), this.validateProgress(),
+            this.validateCards(), // last: migration reads the repaired pets and progress
         ].some(Boolean);
     }
 
@@ -200,6 +203,8 @@ export class SaveManager {
             const pets: unknown = JSON.parse(legacy);
             if (!Array.isArray(pets)) { throw new Error('Invalid legacy pets.json; original file preserved'); }
             this.save.pets = pets;
+            // Let validation migrate these pets instead of keeping empty card data
+            delete (this.save as Partial<Save>).cards;
             this.recoverySource = 'pets.json';
         } else if (syncedBackup !== undefined) {
             this.save = parseSave(syncedBackup);
@@ -376,6 +381,11 @@ export class SaveManager {
             updated = true;
         }
 
+        // Missing in older saves - initialize silently
+        const wildGold = sanitizeWildGold(this.save.wildGold);
+        if (this.save.wildGold !== undefined && JSON.stringify(wildGold) !== JSON.stringify(this.save.wildGold)) { updated = true; }
+        this.save.wildGold = wildGold;
+
         // Validate streak (merge with defaults and sanitize each field - an
         // incomplete streak object would otherwise produce NaN on increment)
         if (!isPlainObject(this.save.streak)) {
@@ -492,6 +502,21 @@ export class SaveManager {
         }
 
         return updated;
+    }
+
+    /** Migrates saves from before the card system and repairs malformed card data. */
+    private validateCards(): boolean {
+        const raw: unknown = this.save.cards;
+        if (raw === undefined) {
+            // Older save - initialize silently
+            this.save.cards = migrateCards(this.save);
+            return false;
+        }
+        // A damaged field is rebuilt from the pets, but never grants new free packs
+        const cards = isPlainObject(raw) ? sanitizeCards(raw) : { ...migrateCards(this.save), freePacks: 0 };
+        if (JSON.stringify(cards) === JSON.stringify(raw)) { return false; }
+        this.save.cards = cards;
+        return true;
     }
 
     private atomicWrite(file: string, json: string): void {
@@ -639,6 +664,7 @@ export class SaveManager {
         }
 
         this.save.pets.push(pet);
+        unlockSpecies(this.save.cards, pet.specie);
         this.scheduleSave();
         return true;
     }

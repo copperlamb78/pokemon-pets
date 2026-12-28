@@ -6,6 +6,9 @@ export const SAVE_VERSION = 1;
 /** Hard cap on candy fed to a single pet (level display caps at 100). */
 export const MAX_CANDY_FED = 1000;
 
+/** Highest displayed level; HP and stamina stop growing here. */
+export const MAX_LEVEL = 100;
+
 export type Pet = {
     name: string;
     specie: string;
@@ -22,13 +25,13 @@ export type Pet = {
 
 /** Returns the maximum HP for a pet based on its level (candyFed). */
 export function getMaxHp(pet: Pet): number {
-    const level = Math.min(pet.candyFed ?? 0, 100);
+    const level = Math.min(pet.candyFed ?? 0, MAX_LEVEL);
     return 50 + level * 2;
 }
 
 /** Returns the maximum stamina for a pet based on its level (candyFed). */
 export function getMaxStamina(pet: Pet): number {
-    const level = Math.min(pet.candyFed ?? 0, 100);
+    const level = Math.min(pet.candyFed ?? 0, MAX_LEVEL);
     return 50 + level * 2;
 }
 
@@ -97,6 +100,31 @@ export type CalendarData = {
     claimedDays: number[];
 };
 
+/** Card rarities, lowest to highest (levels and odds live in cards.ts). */
+export type CardRarity = 'C' | 'U' | 'R' | 'RR' | 'UR' | 'IR' | 'SIR' | 'HR';
+
+/** Card collection. Card ids are "line:rarity", e.g. "charmander:RR". */
+export type CardsData = {
+    /** Card id → copies available to use. */
+    owned: Record<string, number>;
+    /** Card id → 1 once obtained; survives using every copy. */
+    seen: Record<string, number>;
+    /** Line id → 1 once its species may be added. */
+    unlockedLines: Record<string, number>;
+    /** Lifetime packs opened (free ones included). */
+    packsOpened: number;
+    /** Free packs not opened yet. */
+    freePacks: number;
+};
+
+/** Free packs granted once to every save, new or migrated. */
+export const STARTER_PACKS = 3;
+
+/** Fresh card data. */
+export function defaultCards(): CardsData {
+    return { owned: {}, seen: {}, unlockedLines: {}, packsOpened: 0, freePacks: STARTER_PACKS };
+}
+
 /** Fresh progress data (single source of truth for the shape). */
 export function defaultProgress(): ProgressData {
     return { counters: {}, formsOwned: {}, unlocked: {} };
@@ -117,6 +145,9 @@ export class Save {
     public autoFeed: boolean = false;
     public progress: ProgressData = defaultProgress();
     public calendar: CalendarData = defaultCalendar();
+    public cards: CardsData = defaultCards();
+    /** Gold paid by wild Pokémon on `date` (local YYYY-MM-DD). */
+    public wildGold: { date: string; amount: number } = { date: '', amount: 0 };
     public streak: StreakData = {
         currentStreak: 0,
         lastClaimDate: '',

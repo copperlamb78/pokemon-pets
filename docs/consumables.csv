@@ -1,5 +1,5 @@
 Name,Category,Price,Description,Restore HP,Restore Stamina,Friendship Gain
-Rare Candy,candy,100,Feed to a Pokémon to help it grow.,-,-,5
+Rare Candy,candy,100 (not sold in the shop),A wild card: raises any Pokémon by one level.,-,-,5
 Oran Berry,food,30,Restores HP and stamina.,10,15,2
 Razz Berry,food,50,A tangy berry that restores HP and stamina.,10,20,1
 Maranga Berry,food,100,A rich berry that greatly restores stamina.,0,50,4
@@ -15,7 +15,7 @@ Sun Stone,stone,1200,A stone that sparkles in sunlight.,-,-,-
 Dusk Stone,stone,1200,A stone that absorbs darkness.,-,-,-
 Shiny Stone,stone,1200,A stone that shines brilliantly.,-,-,-
 Ice Stone,stone,1000,A stone that feels cold to the touch.,-,-,-
-Growth Mulch,mulch,200,Reduces growth time by 25% for 1 hour.,-,-,-
+Growth Mulch,mulch,200,Reduces growth time by 25% for 4 hours.,-,-,-
 Damp Mulch,mulch,200,Increases harvest yield by 1. Consumed after one harvest.,-,-,-
 Stable Mulch,mulch,300,Doubles the harvest window before a ripe plant wilts.,-,-,-
 Gooey Mulch,mulch,300,Grants 1 extra regrow. Single-harvest only.,-,-,-

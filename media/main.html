@@ -80,6 +80,10 @@
                         <img src="{media}sprites/ui/pokedex.png" alt="Pokédex">
                         <span>Pokédex</span>
                     </button>
+                    <button type="button" id="actionsCardsBtn" class="menuButton">
+                        <img src="{media}sprites/ui/cards.png" alt="Card Album">
+                        <span>Card Album</span>
+                    </button>
                     <button type="button" id="actionsBadgesBtn" class="menuButton">
                         <img src="{media}sprites/ui/badge.png" alt="Badges">
                         <span>Badges</span>
@@ -130,6 +134,34 @@
                 </div>
                 <div id="pokedexContent" class="menuContent" scrollable>
                     <!-- Pokédex entries populated by JS -->
+                </div>
+            </div>
+
+            <!-- Card album menu -->
+            <div id="cardAlbum" class="menu" role="menu">
+                <div class="menuTopBar">
+                    <button id="cardAlbumBackBtn" class="menuTopButton">Back</button>
+                    <span id="cardAlbumSummary"></span>
+                    <button id="cardAlbumCloseBtn" class="menuTopButton">X</button>
+                </div>
+                <div id="cardAlbumContent" class="menuContent" scrollable>
+                    <!-- Populated by JS -->
+                </div>
+                <!-- Selected card; outside the scroll area, like the badge details -->
+                <div id="cardDetailDock" hidden></div>
+            </div>
+
+            <!-- Pack opening menu -->
+            <div id="packOpening" class="menu" role="menu">
+                <div class="menuTopBar">
+                    <span id="packOpeningTitle"></span>
+                    <button id="packOpeningCloseBtn" class="menuTopButton">X</button>
+                </div>
+                <div id="packOpeningContent" class="menuContent" scrollable>
+                    <!-- Cards populated by JS -->
+                </div>
+                <div id="packOpeningButtons" class="cardButtonRow">
+                    <!-- Populated by JS -->
                 </div>
             </div>
 
@@ -184,5 +216,6 @@
     <script src="{media}decoration/presets.js"></script>
     <script src="{media}decoration/object.js"></script>
     <script src="{media}decoration/plant.js"></script>
+    <script src="{media}cards.js"></script>
     <script src="{media}main.js"></script>
 </html>

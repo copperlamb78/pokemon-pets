@@ -27,6 +27,100 @@ describe('EvolutionService', () => {
         evo = new EvolutionService(sm);
     });
 
+    // ── addLevels ───────────────────────────────────────────────────────
+
+    describe('addLevels', () => {
+        function reach(pet: Pet, levels: number): string[] {
+            sm.save.pets = [pet];
+            return evo.addLevels(0, levels).map(form => form.name);
+        }
+
+        it('takes Bulbasaur through Ivysaur to Venusaur in one go', () => {
+            const pet = bulbasaurPet();
+            expect(reach(pet, 25)).toEqual(['Ivysaur', 'Venusaur']);
+            expect(pet).toMatchObject({ candyFed: 25, form: 'Venusaur', sprite: 'venusaur' });
+        });
+
+        it('adds levels without evolving when no threshold is reached', () => {
+            const pet = bulbasaurPet();
+            expect(reach(pet, 9)).toEqual([]);
+            expect(pet).toMatchObject({ candyFed: 9, form: 'Bulbasaur' });
+        });
+
+        it('leaves Charmander at Charmeleon until friendship allows Charizard', () => {
+            const pet: Pet = { name: 'Char', specie: 'Charmander', color: 'g', form: 'Charmander', friendship: 199 };
+            expect(reach(pet, 25)).toEqual(['Charmeleon']);
+            pet.friendship = 200;
+            expect(reach(pet, 2)).toEqual(['Charizard']);
+            expect(pet.candyFed).toBe(27);
+        });
+
+        it('uses a held stone and stops at the chosen Eevee branch', () => {
+            const pet: Pet = { name: 'Vee', specie: 'Eevee', color: 'g', form: 'Eevee', friendship: 0, heldItem: 'water_stone' };
+            expect(reach(pet, 25)).toEqual(['Vaporeon']);
+            expect(pet.heldItem).toBeUndefined();
+        });
+
+        it('levels an Everstone holder without evolving, then catches up once removed', () => {
+            const pet: Pet = { ...bulbasaurPet(), heldItem: 'everstone' };
+            expect(reach(pet, 99)).toEqual([]);
+            expect(pet.candyFed).toBe(99);
+            pet.heldItem = undefined;
+            // One level left before the cap, yet two forms are due
+            expect(reach(pet, 2)).toEqual(['Ivysaur', 'Venusaur']);
+            expect(pet.candyFed).toBe(100);
+        });
+
+        it('stops at level 100 and never lowers a pet above it', () => {
+            const pet: Pet = { ...bulbasaurPet(), form: 'Venusaur', candyFed: 95 };
+            reach(pet, 25);
+            expect(pet.candyFed).toBe(100);
+            pet.candyFed = 140;
+            reach(pet, 25);
+            expect(pet.candyFed).toBe(140);
+        });
+
+        it('is safe for an invalid index', () => {
+            expect(evo.addLevels(3, 5)).toEqual([]);
+        });
+    });
+
+    // ── checkFriendshipEvolution ────────────────────────────────────────
+
+    describe('checkFriendshipEvolution', () => {
+        function check(pet: Partial<Pet>): string | undefined {
+            sm.save.pets = [{ name: 'P', specie: 'Charmander', color: 'g', form: 'Charmeleon', candyFed: 100, friendship: 200, ...pet }];
+            return evo.checkFriendshipEvolution(0)?.name;
+        }
+
+        it('evolves a level-100 Charmeleon as soon as friendship allows', () => {
+            expect(check({ friendship: 199 })).toBeUndefined();
+            expect(check({})).toBe('Charizard');
+            expect(sm.save.pets[0]).toMatchObject({ form: 'Charizard', candyFed: 100 });
+        });
+
+        it('covers Pikachu and Lucario', () => {
+            expect(check({ specie: 'Pichu', form: 'Pichu', candyFed: 25 })).toBe('Pikachu');
+            expect(check({ specie: 'Riolu', form: 'Riolu', candyFed: 10, friendship: 220 })).toBe('Lucario');
+        });
+
+        it('waits for the level and respects Everstone', () => {
+            expect(check({ candyFed: 24 })).toBeUndefined();
+            expect(check({ heldItem: 'everstone' })).toBeUndefined();
+        });
+
+        it('leaves the Eevee choice and stone evolutions to the player', () => {
+            expect(check({ specie: 'Eevee', form: 'Eevee', friendship: 255 })).toBeUndefined();
+            expect(check({ specie: 'Togepi', form: 'Togetic', friendship: 255 })).toBeUndefined();
+        });
+
+        it('is safe for final forms, unknown species, and invalid indexes', () => {
+            expect(check({ form: 'Charizard' })).toBeUndefined();
+            expect(check({ specie: 'Fakemon', form: 'Fakemon' })).toBeUndefined();
+            expect(evo.checkFriendshipEvolution(9)).toBeUndefined();
+        });
+    });
+
     // ── findSpecies ─────────────────────────────────────────────────────
 
     describe('findSpecies', () => {

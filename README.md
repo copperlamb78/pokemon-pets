@@ -35,11 +35,12 @@ Use the server to:
 - **Auto Feed** - Automatically feeds low-health pets using your cheapest food and potions, and harvests ripe plants after a five-minute grace period.
 - **Pokédex** - View all your Pokémon with level, HP bar, Stamina bar, and friendship tier.
 - **Rename Pokémon** - Give your Pokémon custom nicknames from the actions menu or command palette.
+- **Card Packs & Album** - Open packs of five cards in eight rarities. The first card of a Pokémon unlocks it; more cards level it up and evolve it. Rare Candy works as a wild card.
 - **Seeds & Plants** - Buy seeds, plant them with a ghost preview of the grown plant, and harvest berries when they mature.
   - Use Build Mode's `+` button to finalize the current placement and reopen the last visited shop page.
   - Build Mode keeps three session-based shortcut slots for quickly placing recently purchased decorations, ground tiles, or seeds again.
 - **Mulch System** - Apply mulch to plants for bonuses. A colored dot appears below mulched plants so you always know which type is active:
-  - 🟢 **Growth Mulch** - Reduces growth time by 25% for 1 hour. *(green dot)*
+  - 🟢 **Growth Mulch** - Reduces growth time by 25% for 4 hours. *(green dot)*
   - 🔵 **Damp Mulch** - Increases harvest yield by +1. Consumed after one harvest. *(blue dot)*
   - 🟠 **Stable Mulch** - Doubles the harvest window before a ripe plant wilts. Consumed after one harvest. *(orange dot)*
   - 🟣 **Gooey Mulch** - Grants 1 extra regrow cycle. Single-harvest plants only. *(purple dot)*
@@ -50,7 +51,7 @@ Use the server to:
 - **Day/Night cycle** - Time-based visual tinting and wild Pokémon variation.
 - **Coding Activity Rewards** - Earn gold and friendship by coding. File saves grant small rewards; Git commits grant gold; Git pushes grant gold, candy, and friendship to your Pokémon. Per-file cooldowns prevent abuse. All multipliers are configurable in settings.
 - **Daily coding streaks** - Earn gold bonuses for consecutive coding days.
-- **Achievements & Badges** - 54 gym badges to earn, each tied to an achievement, from "feed your first candy" to "own all 8 Eevee evolutions". Locked badges show live progress bars; unlocking grants gold. Open **Badges** from the Actions menu.
+- **Achievements & Badges** - 54 gym badges to earn, each tied to an achievement, from "use your first card" to "own all 8 Eevee evolutions". Locked badges show live progress bars; unlocking grants gold. Open **Badges** from the Actions menu.
 - **Daily Reward Calendar** - A monthly login calendar in the Badges menu: claim today's reward (gold, potions, candy, stones) each day you open VS Code. Miss a day and it stays missed - a full month earns a special badge. Resets every month.
 - **Pet playdates** - Pokémon occasionally walk up to each other and play, reacting with matching emotes and earning both a little friendship.
 - **Pokémon gift codes** - Share a single Pokémon with a friend: export a gift code to the clipboard, and they import it with one command.

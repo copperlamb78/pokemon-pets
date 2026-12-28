@@ -18,6 +18,7 @@ A virtual pet extension for VS Code that renders interactive pixel-art Pokémon 
 - [Stamina / HP System](#stamina--hp-system)
 - [Wild Pokémon System](#wild-pokémon-system)
 - [Store / Shop System](#store--shop-system)
+- [Card System](#card-system)
 - [Plant Growth System](#plant-growth-system)
 - [Decoration System](#decoration-system)
 - [Day / Night Cycle](#day--night-cycle)
@@ -88,7 +89,9 @@ pokemon-pets/
 │   ├── models.ts               # Shared types: Pet, Save, Decoration, etc.
 │   ├── game-data.ts            # Static data: species, consumables, plants
 │   ├── save-manager.ts         # Persistence: load/save/sanitize JSON
-│   ├── evolution.ts            # Evolution logic: candy + stone + friendship
+│   ├── cards.ts                # Card catalog, pack odds, draws, unlocks, migration
+│   ├── economy.ts              # Sell prices, plant limit, daily wild gold
+│   ├── evolution.ts            # Evolution logic: levels + stone + friendship
 │   ├── webview-provider.ts     # Webview lifecycle and HTML loading
 │   ├── day-night.ts            # Time-of-day calculations
 │   ├── streak.ts               # Daily streak rewards
@@ -98,6 +101,7 @@ pokemon-pets/
 │   ├── main.html               # Webview HTML skeleton
 │   ├── main.css                # All styling (678 lines)
 │   ├── main.js                 # UI, menus, store, message handlers
+│   ├── cards.js                # Pack store pages, pack opening, card album
 │   ├── core/
 │   │   ├── base.js             # Vec2, Timer, Timeout, Util, Cursor, Menus
 │   │   └── runtime.js          # Animation, GameObject, Ball, Game engine
@@ -312,7 +316,8 @@ Friendship is a **hidden float value** (0–255) tracked server-side only, never
 ### How Friendship Increases
 | Action | Gain |
 |--------|------|
-| Feed Rare Candy | +1.0 |
+| Feed Rare Candy | +5.0 |
+| Use a card | +5.0 |
 | Feed Oran Berry | +2.0 |
 | Use Potion | +3.0 |
 | Pet catches ball | +0.5 |
@@ -324,6 +329,8 @@ Some Pokémon forms require a minimum friendship to evolve (in addition to candy
 | Pokémon | Required Friendship | Other Requirements |
 |---------|--------------------|--------------------|
 | Charizard | 220 | 25 candy + Fire Stone |
+
+`checkFriendshipEvolution()` runs after every friendship gain, so Charizard, Pikachu, and Lucario evolve without another level-up. Time-of-day forms (Espeon, Umbreon) still wait for a card or candy, leaving the Eevee choice to the player.
 
 Friendship is checked in both `feedCandy()` and `useItem()` methods. If `requiredFriendship` is defined on a form but the pet's friendship is below that threshold, evolution is blocked.
 
@@ -382,6 +389,8 @@ Friendship is checked in both `feedCandy()` and `useItem()` methods. If `require
                     │ Update form     │
                     └─────────────────┘
 ```
+
+**Cards:** `use_card` spends one card through `spendCard()` and calls `addLevels()`, which raises `candyFed` one level at a time and evolves at every threshold it passes. Levels from cards stop at 100. Only the final form is animated; forms passed on the way still count for badges.
 
 **Branching evolutions:** Eevee has 8 possible evolutions at the same candy cost (25), each requiring a different evolution stone. `useItem()` scans all forms after the current one for a match.
 
@@ -480,7 +489,7 @@ Survival:      ~5 hours from full stamina to starvation
 ```
 
 - Night-only species only spawn between 20:00–06:00
-- Reward: 60 + random(0..8) × 5 = **60G to 100G** in 5G increments
+- Reward: 60 + random(0..8) × 5 = **60G to 100G** in 5G increments, up to **300G per local day** (`claimWildGold()`); later catches only count for badges
 
 ---
 
@@ -493,11 +502,11 @@ Survival:      ~5 hours from full stamina to starvation
 │  ┌────────────┐  ┌────────────────┐  │
 │  │Consumables │  │    Seeds       │  │
 │  │            │  │                │  │
-│  │ Candy  30G │  │ Oran Seed 50G │  │
-│  │ Berry  15G │  │               │  │
-│  │ Potion 25G │  └────────────────┘  │
-│  │ Stones     │                      │
-│  │ 100-120G   │  ┌────────────────┐  │
+│  │ Berry  30G │  │ Oran Seed 350G│  │
+│  │ Potion 100G│  │               │  │
+│  │ Stones     │  └────────────────┘  │
+│  │ 1000-1200G │                      │
+│  │            │  ┌────────────────┐  │
 │  └────────────┘  │  Decorations   │  │
 │                  │                │  │
 │                  │ Plants  50-300G│  │
@@ -511,8 +520,32 @@ Survival:      ~5 hours from full stamina to starvation
 - **Consumables**: Backend validates gold, deducts, adds to inventory
 - **Decorations**: Frontend deducts gold immediately, creates decoration, enters build mode for drag-to-place
 - **Seeds**: Frontend deducts gold, creates plant at phase 0, enters build mode
-- **Selling**: Decorations and plants can be sold for **80% of original price**
+- **Card packs**: Backend validates gold, draws, and writes the save before the webview shows the cards (see [Card System](#card-system))
+- **Rare Candy** is marked `notForSale`: it is not listed, and `buy_consumable` refuses it
+- **Selling**: Decorations and plants can be sold for **80% of original price**, berries for 20%, and other consumables for 70% (`getSellPrice()`)
 - Prices turn **red** in the UI when the player can't afford them
+
+---
+
+## Card System
+
+A card is an evolution line plus a rarity (`charmander:RR`): 23 lines × 8 rarities = 184 cards. `src/cards.ts` holds the catalog and odds, and sends them to the webview in the `catalog` message.
+
+| Rarity | Levels | Slots 1-3 | Slot 4 | Slot 5 |
+|--------|--------|-----------|--------|--------|
+| Common | 2 | 75% | 40% | - |
+| Uncommon | 3 | 25% | 60% | - |
+| Rare | 4 | - | - | 70% |
+| Double Rare | 6 | - | - | 14% |
+| Ultra Rare | 8 | - | - | 6.5% |
+| Illustration Rare | 10 | - | - | 7.5% |
+| Special Illustration Rare | 15 | - | - | 1.5% |
+| Hyper Rare | 25 | - | - | 0.5% |
+
+- **Packs**: General costs 200G and draws from every line. Grass, Fire, Water, and Mystic cost 300G and restrict 60% of their cards to their own group
+- **Unlocks**: The first card of a line unlocks its species in `addPetCommand()`. Gift codes unlock the received Pokémon's line
+- **Migration**: Saves without `cards` get 3 free packs, plus every line found in `pets` and `progress.formsOwned`
+- **Bonus**: Every tenth pack grants a Rare Candy
 
 ---
 
@@ -549,6 +582,7 @@ Phase 0       Phase 1       Phase 2       Phase 3       Phase 4
 - Ripe plants show a **sparkle effect** (blinking yellow glow circle)
 - Click a ripe plant (outside build mode) to harvest. Not-ripe shows "Not ripe yet..."
 - Harvested items are added directly to inventory
+- Planting stops at `MAX_ACTIVE_PLANTS` (12). Saves with more plants keep them all
 
 ---
 
@@ -618,6 +652,8 @@ Pretty-printed JSON (4-space indent) containing:
     "plants": [{ "x": 32, "y": 96, "plantId": "oran_berry_plant", "phase": 3, "phaseStartTime": "..." }],
     "inventory": { "candy": 5, "oran_berry": 10 },
     "autoFeed": true,
+    "cards": { "owned": { "charmander:C": 3 }, "seen": { "charmander:C": 1 }, "unlockedLines": { "charmander": 1 }, "packsOpened": 4, "freePacks": 0 },
+    "wildGold": { "date": "2026-03-10", "amount": 160 },
     "streak": { "currentStreak": 7, "lastClaimDate": "2026-03-10", "longestStreak": 14, "totalRewardsClaimed": 20 },
     "telemetry": { "pokemonAdded": { "Charmander": 1 }, "candyFed": 12, "sessionsCount": 50, ... }
 }
@@ -695,6 +731,9 @@ Formula: `min(500, 50 + (streakDays - 1) × 25)`
 | `pets_played` | `indexA, indexB` | Two pets played together (+1 friendship each, rate-limited) |
 | `use_consumable` | `consumableId, index` | Use consumable on pet |
 | `buy_consumable` | `consumableId, quantity` | Buy from shop |
+| `open_pack` | `packId, free` | Pay for and open a card pack |
+| `use_card` | `cardId, index` | Use a card on a pet of the same line |
+| `request_cards` | - | Request the collection and team levels |
 | `add_decor` | `x, y, category, name, price` | Save new decoration (backend deducts price) |
 | `move_decor` | `index, x, y` | Update decoration position |
 | `remove_decor` | `index` | Remove decoration |
@@ -712,7 +751,12 @@ Formula: `min(500, 50 + (streakDays - 1) × 25)`
 |---|---|---|
 | `init` | - | Signal to unhide body |
 | `reset` | - | Clear all game objects |
-| `catalog` | `consumables[], plants[]` | Authoritative item prices/names (merged into webview catalogs) |
+| `catalog` | `consumables[], plants[], maxPlants, cards` | Authoritative item prices/names (merged into webview catalogs) and the card catalog |
+| `cards` | `value{owned, seen, unlockedLines, freePacks, team[]}` | Card collection and valid targets |
+| `pack_result` | `packId, cards[], newCardIds, unlockedLineIds, bonusCandy` | Cards drawn from a pack |
+| `pack_failed` | `packId` | Pack could not be opened |
+| `card_failed` | `cardId, index, reason` | Card refused; nothing was spent |
+| `open_packs` | - | Show the card packs page |
 | `background` | `value` | Set background theme |
 | `scale` | `value` | Set zoom level |
 | `wild_pokemons` | `value` | Toggle wild spawning |
@@ -729,7 +773,7 @@ Formula: `min(500, 50 + (streakDays - 1) × 25)`
 | `destroy_plant` | `index` | Remove harvested plant (or a rejected placement) |
 | `destroy_decor` | `index` | Remove a rejected decoration placement (decoration-only index) |
 | `evolution` | `index, name, specie, color, form, sprite, spriteSize, newForm` | Evolution animation + swap |
-| `pokedex` | `value[]` | Pokédex entries with stats |
+| `pokedex` | `value[], open` | Pokédex entries with stats; opens the menu only when `open` is true |
 | `badges_data` | `value{achievements[], calendar}` | Achievements/badges + daily calendar state |
 | `pet_stats` | `value[]` | Updated HP/STA for all pets |
 | `consumable_failed` | - | Item had no effect |
@@ -783,6 +827,8 @@ Formula: `min(500, 50 + (streakDays - 1) × 25)`
 | `getCurrentFormIndex(pet, species)` | Find pet's current evolution stage |
 | `getNextEvolution(pet)` | Return next form + candy needed |
 | `feedCandy(petIndex)` | Feed candy → maybe evolve (checks item + friendship gates) |
+| `addLevels(petIndex, levels)` | Add card levels, evolving at every threshold passed |
+| `checkFriendshipEvolution(petIndex)` | Evolve a pet that was only waiting for friendship |
 | `useItem(petIndex, itemId)` | Use stone → scan matching forms → maybe evolve |
 
 ### `day-night.ts` - Time Calculations (~43 lines)

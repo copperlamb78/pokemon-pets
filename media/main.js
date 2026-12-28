@@ -41,14 +41,14 @@ function showTopBarTemporary() {
 //are overwritten by the extension's authoritative 'catalog' message on init
 //so the two sides can never disagree about what an item costs.
 const ConsumableCatalog = [
-    { id: 'candy', name: 'Rare Candy', price: 100, category: 'candy', spriteOffset: { x: 0, y: 0 }, cursorOffset: { x: 0, y: 32 } },
+    { id: 'candy', name: 'Rare Candy', price: 100, category: 'candy', stat: '+1 level, any Pokémon', spriteOffset: { x: 0, y: 0 }, cursorOffset: { x: 0, y: 32 } },
     { id: 'oran_berry', name: 'Oran Berry', price: 30, category: 'food', stat: '+10 HP  +15 STA', spriteOffset: { x: 0, y: 64 }, cursorOffset: { x: 0, y: 96 } },
     { id: 'razz_berry', name: 'Razz Berry', price: 50, category: 'food', stat: '+10 HP  +20 STA', spriteOffset: { x: 32, y: 64 }, cursorOffset: { x: 32, y: 96 } },
     { id: 'maranga_berry', name: 'Maranga Berry', price: 100, category: 'food', stat: '+50 STA', spriteOffset: { x: 64, y: 64 }, cursorOffset: { x: 64, y: 96 } },
     { id: 'potion', name: 'Potion', price: 100, category: 'potion', stat: '+20 HP', spriteOffset: { x: 0, y: 128 }, cursorOffset: { x: 0, y: 160 } },
     { id: 'super_potion', name: 'Super Potion', price: 280, category: 'potion', stat: '+60 HP', spriteOffset: { x: 32, y: 128 }, cursorOffset: { x: 32, y: 160 } },
     { id: 'hyper_potion', name: 'Hyper Potion', price: 500, category: 'potion', stat: '+120 HP', spriteOffset: { x: 64, y: 128 }, cursorOffset: { x: 64, y: 160 } },
-    { id: 'growth_mulch', name: 'Growth Mulch', price: 200, category: 'mulch', stat: '-25% growth (1h)', spriteOffset: { x: 0, y: 192 }, cursorOffset: { x: 0, y: 224 } },
+    { id: 'growth_mulch', name: 'Growth Mulch', price: 200, category: 'mulch', stat: '-25% growth (4h)', spriteOffset: { x: 0, y: 192 }, cursorOffset: { x: 0, y: 224 } },
     { id: 'damp_mulch', name: 'Damp Mulch', price: 200, category: 'mulch', stat: '+1 yield (1 harvest)', spriteOffset: { x: 32, y: 192 }, cursorOffset: { x: 32, y: 224 } },
     { id: 'gooey_mulch', name: 'Gooey Mulch', price: 300, category: 'mulch', stat: '+1 regrow (1 harvest)', spriteOffset: { x: 96, y: 192 }, cursorOffset: { x: 96, y: 224 } },
     { id: 'fire_stone', name: 'Fire Stone', price: 1000, category: 'stone', spriteOffset: { x: 160, y: 0 }, cursorOffset: { x: 160, y: 32 } },
@@ -67,13 +67,16 @@ const ConsumableCatalog = [
 //harvest types are overwritten by the extension's 'catalog' message on init.
 // harvestType: 'single' = destroyed after harvest, 'repeatable' = regrows from blossom
 const PlantCatalog = [
-    { id: 'oran_berry_plant', name: 'Oran Berry Seed', price: 350, produces: 'Oran Berry', harvestType: 'repeatable', growthHours: [0.1, 0.2, 0.2, 0.3, 0.2], size: [16, 32], spriteOffset: [0, 0], phaseStep: [16, 0] },
-    { id: 'razz_berry_plant', name: 'Razz Berry Seed', price: 400, produces: 'Razz Berry', harvestType: 'repeatable', growthHours: [0.1, 0.2, 0.2, 0.3, 0.2], size: [16, 32], spriteOffset: [0, 32], phaseStep: [16, 0] },
-    { id: 'maranga_berry_plant', name: 'Maranga Berry Seed', price: 500, produces: 'Maranga Berry', harvestType: 'single', growthHours: [0.2, 0.4, 0.4, 0.6, 0.4], size: [16, 32], spriteOffset: [0, 64], phaseStep: [16, 0] },
+    { id: 'oran_berry_plant', name: 'Oran Berry Seed', price: 350, produces: 'Oran Berry', harvestType: 'repeatable', growthHours: [0.4, 0.8, 0.8, 1.2, 0.8], size: [16, 32], spriteOffset: [0, 0], phaseStep: [16, 0] },
+    { id: 'razz_berry_plant', name: 'Razz Berry Seed', price: 400, produces: 'Razz Berry', harvestType: 'repeatable', growthHours: [0.4, 0.8, 0.8, 1.2, 0.8], size: [16, 32], spriteOffset: [0, 32], phaseStep: [16, 0] },
+    { id: 'maranga_berry_plant', name: 'Maranga Berry Seed', price: 500, produces: 'Maranga Berry', harvestType: 'single', growthHours: [0.8, 1.6, 1.6, 2.4, 1.6], size: [16, 32], spriteOffset: [0, 64], phaseStep: [16, 0] },
 ];
 
 /** Pre-built map from consumable id → catalog entry for O(1) lookup. */
 const ConsumableCatalogMap = new Map(ConsumableCatalog.map(c => [c.id, c]));
+
+/** Plants allowed at once - set by the extension's 'catalog' message. */
+let maxPlants = Infinity;
 
 /** Merges the extension's authoritative catalog data into the local catalogs. */
 function applyCatalog(message) {
@@ -84,8 +87,12 @@ function applyCatalog(message) {
             if (typeof item.price === 'number') { local.price = item.price; }
             if (typeof item.name === 'string') { local.name = item.name; }
             if (typeof item.category === 'string') { local.category = item.category; }
+            if (typeof item.sellPrice === 'number') { local.sellPrice = item.sellPrice; }
+            local.notForSale = item.notForSale === true;
         }
     }
+    if (typeof message.maxPlants === 'number') { maxPlants = message.maxPlants; }
+    if (message.cards) { cardCatalog = message.cards; }
     if (Array.isArray(message.plants)) {
         for (const item of message.plants) {
             const local = PlantCatalog.find(entry => entry.id === item.id);
@@ -156,7 +163,7 @@ function openBackpack() {
             const info = ConsumableCatalogMap.get(id);
             const name = info ? info.name : Util.titleCase(id.replaceAll('_', ' '));
             const count = inv[id];
-            const sellPrice = info ? Math.floor(info.price * 0.7) : 0;
+            const sellPrice = info?.sellPrice ?? 0;
 
             //Row container
             const row = document.createElement('div');
@@ -816,6 +823,10 @@ function beginSeedPlacement(seedOrId) {
         Game.showMessage('Place the current item first!', true);
         return;
     }
+    if (Game.plants.length >= maxPlants) {
+        Game.showMessage(`You can only grow ${maxPlants} plants!`, true);
+        return;
+    }
     if (Game.money < seed.price) {
         Game.showMessage('Not enough gold!');
         return;
@@ -869,6 +880,9 @@ function toggleActionStore() {
                 break;
             case 'consumables':
                 openStoreConsumablesMenu();
+                break;
+            case 'packs':
+                openStorePacksMenu();
                 break;
             case 'category':
                 openStoreCategoryMenu(lastStoreView.category);
@@ -938,6 +952,16 @@ function openStoreMenu() {
 
     //Build all categories into a fragment (single DOM insertion)
     const fragment = document.createDocumentFragment();
+
+    //Create card packs category
+    const packsElement = createStoreItem('Card Packs');
+    packsElement.classList.add('storeCategoryButton');
+    const packsIcon = document.createElement('img');
+    packsIcon.src = `${Game.mediaURI}sprites/ui/cards.png`;
+    packsIcon.alt = 'Card Packs';
+    packsElement.prepend(packsIcon);
+    packsElement.onclick = () => openStorePacksMenu();
+    fragment.appendChild(packsElement);
 
     //Create consumables category
     const consumablesElement = createStoreItem('Consumables');
@@ -1054,6 +1078,7 @@ function openStoreConsumablesMenu() {
     //Create consumable items from catalog (styled like decoration presets)
     const fragment = document.createDocumentFragment();
     for (const item of ConsumableCatalog) {
+        if (item.notForSale) { continue; }
         const element = createStoreItem(item.name, item.price, item.stat);
 
         //Add sprite image (using decoration sprite sheet temporarily)
@@ -1102,7 +1127,7 @@ function openStoreSeedsMenu() {
     //Create seed items from catalog
     for (const seed of PlantCatalog) {
         const typeLabel = seed.harvestType === 'single' ? 'One-time' : 'Regrows';
-        const stat = `${typeLabel} · Ripe: ${seed.growthHours.reduce((a, b) => a + b, 0)}h`;
+        const stat = `${typeLabel} · Ripe: ${Math.round(seed.growthHours.reduce((a, b) => a + b, 0) * 10) / 10}h`;
         const element = createStoreItem(seed.name, seed.price, stat);
 
         //Add sprite preview (last phase = ripe)
@@ -1345,11 +1370,14 @@ function handleGameMessage(message) {
             updateNightOverlay(message.timeOfDay, message.opacity);
             break;
         case 'evolution':
+            //Get the album out of the way so the player sees the evolution
+            if (Menus.current === 'cardAlbum') { Menus.close(); }
             enqueueEvolution(message);
             break;
         case 'pokedex':
             pokedexData = Array.isArray(message.value) ? message.value : [];
-            renderPokedex(Menus.current === 'pokedex');
+            //Background refreshes only update the menu while it is open
+            if (message.open || Menus.current === 'pokedex') { renderPokedex(Menus.current === 'pokedex'); }
             break;
         case 'pet_stats':
             // Update cached pokedex data with fresh stats
@@ -1559,7 +1587,7 @@ function handleMenuMessage(message) {
     }
 }
 
-const gameMessageHandlers = [handleGameMessage, handleSettingsMessage, handleSpawnMessage, handleMenuMessage];
+const gameMessageHandlers = [handleCardMessage, handleGameMessage, handleSettingsMessage, handleSpawnMessage, handleMenuMessage];
 
 window.addEventListener('message', event => { // NOSONAR - VS Code webview; extension host origin differs from webview origin
     const message = event.data;
@@ -1886,7 +1914,7 @@ function wireStaticUiEvents() {
     stopMouse(menus);
     menus.addEventListener('click', () => Menus.close());
     menus.addEventListener('keydown', e => { if (e.key === 'Escape') { Menus.close(); } });
-    for (const id of ['actions', 'store', 'backpack', 'pokedex', 'badgesMenu']) {
+    for (const id of ['actions', 'store', 'backpack', 'pokedex', 'badgesMenu', 'cardAlbum', 'packOpening']) {
         const menu = document.getElementById(id);
         if (!menu) { continue; }
         menu.addEventListener('click', e => e.stopPropagation());
@@ -1901,6 +1929,12 @@ function wireStaticUiEvents() {
     on('actionsStoreBtn', () => openStoreMenu());
     on('actionsBadgesBtn', () => openBadges());
     on('actionsDecorBtn', () => toggleActionDecor());
+
+    //Card album & pack opening
+    on('actionsCardsBtn', () => openCardAlbum());
+    on('cardAlbumBackBtn', () => Menus.toggle('actions', true));
+    on('cardAlbumCloseBtn', () => Menus.close());
+    on('packOpeningCloseBtn', () => Menus.close());
 
     //Badges menu
     on('badgesBackBtn', () => Menus.toggle('actions', true));

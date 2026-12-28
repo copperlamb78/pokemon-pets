@@ -1,5 +1,5 @@
 import type { Pet } from './models';
-import { MAX_CANDY_FED } from './models';
+import { MAX_CANDY_FED, MAX_LEVEL } from './models';
 import type { SaveManager } from './save-manager';
 import type { PokemonForm, PokemonSpecies } from './game-data';
 import { EVERSTONE_ID, Pokemons } from './game-data';
@@ -111,6 +111,59 @@ export class EvolutionService {
     }
 
     /**
+     * Applies the next evolution the pet qualifies for at its current level,
+     * if any. Everstone holders must be filtered out by the caller.
+     */
+    private evolveOnce(
+        pet: Pet, species: PokemonSpecies,
+    ): { form: PokemonForm; index: number; usedHeldItem: boolean } | undefined {
+        const currentIdx = this.getCurrentFormIndex(pet, species);
+
+        // ── Priority 1: Check held-item evolution ──────────────────────
+        // If the pet holds an item, check forms matching that item FIRST.
+        // This gives held-item evolutions priority over time-of-day forms
+        // (e.g. Eevee holding shiny_stone → Sylveon before Espeon/Umbreon).
+        const heldForm = this.findHeldItemEvolution(pet, species, currentIdx);
+        if (heldForm) {
+            this.evolveInto(pet, heldForm, true);
+            return { form: heldForm, index: species.forms.indexOf(heldForm), usedHeldItem: true };
+        }
+
+        // ── Priority 2: Normal candy evolution ─────────────────────────
+        // Scan all forms after the current one for a valid candy evolution
+        // (supports branching evolutions like Eevee)
+        for (const { form, index } of this.forwardForms(species, currentIdx)) {
+            // Forms that require a special item use useItem() instead
+            if (form.requiredItem) { continue; }
+            if (!this.meetsRequirements(pet, form, true)) { continue; }
+            this.evolveInto(pet, form, false);
+            return { form, index, usedHeldItem: false };
+        }
+        return undefined;
+    }
+
+    /**
+     * Raises a pet by several levels (up to MAX_LEVEL), evolving as many times
+     * as it qualifies for on the way. Returns the forms reached, in order.
+     */
+    public addLevels(petIndex: number, levels: number): PokemonForm[] {
+        const pet = this.saveManager.save.pets[petIndex];
+        if (!pet) { return []; }
+
+        const species = pet.heldItem === EVERSTONE_ID ? undefined : this.findSpecies(pet);
+        const reached: PokemonForm[] = [];
+        for (let i = 0; i < levels && (pet.candyFed ?? 0) < MAX_LEVEL; i++) {
+            pet.candyFed = (pet.candyFed ?? 0) + 1;
+            // Loop: a pet that was held back may qualify for two forms at once
+            for (let step = species && this.evolveOnce(pet, species); step; step = this.evolveOnce(pet, species!)) {
+                reached.push(step.form);
+            }
+        }
+        this.saveManager.scheduleSave();
+        return reached;
+    }
+
+    /**
      * Feed candy to a pet at the given index.
      * Returns the evolution result (whether evolution happened, new totals, etc.).
      */
@@ -137,34 +190,19 @@ export class EvolutionService {
 
         const currentIdx = this.getCurrentFormIndex(pet, species);
 
-        // ── Priority 1: Check held-item evolution ──────────────────────
-        // If the pet holds an item, check forms matching that item FIRST.
-        // This gives held-item evolutions priority over time-of-day forms
-        // (e.g. Eevee holding shiny_stone → Sylveon before Espeon/Umbreon).
-        const heldForm = this.findHeldItemEvolution(pet, species, currentIdx);
-        if (heldForm) {
-            this.evolveInto(pet, heldForm, true);
-            return { evolved: true, newForm: heldForm, totalCandy: pet.candyFed };
+        const step = this.evolveOnce(pet, species);
+        if (step?.usedHeldItem) {
+            return { evolved: true, newForm: step.form, totalCandy: pet.candyFed };
         }
-
-        // ── Priority 2: Normal candy evolution ─────────────────────────
-        // Scan all forms after the current one for a valid candy evolution
-        // (supports branching evolutions like Eevee)
-        for (const { form, index } of this.forwardForms(species, currentIdx)) {
-            // Forms that require a special item use useItem() instead
-            if (form.requiredItem) { continue; }
-            if (!this.meetsRequirements(pet, form, true)) { continue; }
-
-            this.evolveInto(pet, form, false);
-
-            const furtherIdx = index + 1;
+        if (step) {
+            const furtherIdx = step.index + 1;
             const nextEvolutionAt = furtherIdx < species.forms.length
                 ? species.forms[furtherIdx].candyCost
                 : undefined;
 
             return {
                 evolved: true,
-                newForm: form,
+                newForm: step.form,
                 totalCandy: pet.candyFed,
                 nextEvolutionAt,
             };
@@ -240,6 +278,27 @@ export class EvolutionService {
             evolved: false,
             totalCandy: candyFed,
         };
+    }
+
+    /**
+     * Evolves a pet that was only waiting for friendship (e.g. a Charmeleon
+     * past its level), so it never needs another card or candy to notice.
+     * Time-of-day forms are left to cards and candy: Eevee would otherwise
+     * become Espeon or Umbreon before the player could pick a stone.
+     */
+    public checkFriendshipEvolution(petIndex: number): PokemonForm | undefined {
+        const pet = this.saveManager.save.pets[petIndex];
+        if (!pet || pet.heldItem === EVERSTONE_ID) { return undefined; }
+        const species = this.findSpecies(pet);
+        if (!species) { return undefined; }
+
+        for (const { form } of this.forwardForms(species, this.getCurrentFormIndex(pet, species))) {
+            if (form.requiredFriendship === undefined || form.requiredItem || form.requiredTimeOfDay) { continue; }
+            if (!this.meetsRequirements(pet, form, false)) { continue; }
+            this.evolveInto(pet, form, false);
+            return form;
+        }
+        return undefined;
     }
 
     /**

@@ -347,6 +347,173 @@ describe('extension save lifecycle', () => {
         expect(JSON.parse(ui.clipboardWrite.mock.calls.at(-1)![0]).pets).toHaveLength(1);
     });
 
+    it('uses a card: consumes it, evolves twice, and persists the result', async () => {
+        const save = new Save();
+        save.pets = [{ name: 'Bulby', specie: 'Bulbasaur', color: 'generation 1', form: 'Bulbasaur', hp: 40, stamina: 50, friendship: 60 }];
+        save.cards.owned = { 'bulbasaur:HR': 1, 'eevee:C': 1 };
+        save.cards.seen = { 'bulbasaur:HR': 1, 'eevee:C': 1 };
+        save.cards.unlockedLines = { bulbasaur: 1, eevee: 1 };
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.onMessage!({ type: 'init' });
+        ui.post.mockClear();
+
+        await ui.onMessage!({ type: 'use_card', cardId: 'eevee:C', index: 0 });
+        expect(ui.post).toHaveBeenCalledExactlyOnceWith({ type: 'card_failed', cardId: 'eevee:C', index: 0, reason: 'wrong_line' });
+
+        ui.post.mockClear();
+        await ui.onMessage!({ type: 'use_card', cardId: 'bulbasaur:HR', index: 0 });
+        const evolutions = ui.post.mock.calls.map(([m]) => m).filter(m => m.type === 'evolution');
+        expect(evolutions).toHaveLength(1);
+        expect(evolutions[0]).toMatchObject({ index: 0, form: 'Venusaur', newForm: 'Venusaur' });
+
+        await vi.advanceTimersByTimeAsync(500);
+        const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+        expect(disk.pets[0]).toMatchObject({ form: 'Venusaur', candyFed: 25, friendship: 65, hp: 90, stamina: 100 });
+        expect(disk.cards.owned).toEqual({ 'eevee:C': 1 });
+        expect(disk.progress.counters).toMatchObject({ cardsUsed: 1, evolutions: 2 });
+        expect(disk.progress.formsOwned).toMatchObject({ ivysaur: 1, venusaur: 1 });
+    });
+
+    it('opens a pack: saves it before the reveal and reports the draw', async () => {
+        const save = new Save();
+        save.money = 450; // +50 from the daily streak on activation
+        save.cards.packsOpened = 9;
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.onMessage!({ type: 'init' });
+        ui.post.mockClear();
+
+        let diskAtReveal: any;
+        ui.post.mockImplementation((message: any) => {
+            if (message.type === 'pack_result') { diskAtReveal = JSON.parse(fs.readFileSync(file, 'utf8')); }
+        });
+        await ui.onMessage!({ type: 'open_pack', packId: 'fire', free: false });
+        ui.post.mockReset();
+
+        expect(diskAtReveal.money).toBe(200);
+        expect(diskAtReveal.inventory.candy).toBe(1);
+        expect(diskAtReveal.cards).toMatchObject({ packsOpened: 10, freePacks: 3 });
+        expect(Object.values<number>(diskAtReveal.cards.owned).reduce((a, b) => a + b, 0)).toBe(5);
+        expect(diskAtReveal.progress.counters.goldSpentTotal).toBe(300);
+
+        await ui.onMessage!({ type: 'open_pack', packId: 'fire' });
+        expect(ui.post).toHaveBeenCalledExactlyOnceWith({ type: 'pack_failed', packId: 'fire' });
+
+        ui.post.mockClear();
+        await ui.onMessage!({ type: 'open_pack', packId: 'general', free: true });
+        expect(ui.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'pack_result', packId: 'general', bonusCandy: 0 }));
+        expect(ui.post).toHaveBeenCalledWith({ type: 'money', value: 200 });
+        expect(ui.post).toHaveBeenCalledWith({ type: 'cards', value: expect.objectContaining({ freePacks: 2 }) });
+    });
+
+    it('sends the team with levels, and opens the Pokédex only on request', async () => {
+        const save = new Save();
+        save.pets = [{ name: 'Bulby', specie: 'Bulbasaur', color: 'generation 1', form: 'Bulbasaur', candyFed: 9, hp: 50, stamina: 50, friendship: 60 }];
+        save.cards.owned = { 'bulbasaur:C': 1 };
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.onMessage!({ type: 'init' });
+        ui.post.mockClear();
+
+        await ui.onMessage!({ type: 'request_cards' });
+        expect(ui.post).toHaveBeenCalledExactlyOnceWith({ type: 'cards', value: expect.objectContaining({
+            team: [{ index: 0, name: 'Bulby', lineId: 'bulbasaur', level: 9, nextFormLevel: 10 }],
+        }) });
+
+        await ui.onMessage!({ type: 'use_card', cardId: 'bulbasaur:C', index: 0 });
+        expect(ui.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'pokedex', open: false }));
+        expect(ui.post).toHaveBeenLastCalledWith({ type: 'cards', value: expect.objectContaining({
+            team: [{ index: 0, name: 'Bulby', lineId: 'bulbasaur', level: 11, nextFormLevel: 25 }],
+        }) });
+
+        await ui.onMessage!({ type: 'request_pokedex' });
+        expect(ui.post).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'pokedex', open: true }));
+    });
+
+    it('only adds unlocked species', async () => {
+        const save = new Save();
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.onMessage!({ type: 'init' });
+        const addPet = ui.commands.get('pokemon-pets.addPet')!;
+
+        // Nothing unlocked: points to the packs without asking anything
+        ui.info.mockClear();
+        await addPet();
+        expect(ui.quickPick).not.toHaveBeenCalled();
+        expect(ui.info).toHaveBeenCalledWith(expect.stringContaining('card pack'), 'Open Card Packs');
+
+        // A gift unlocks its line only; Bulbasaur (index 0) stays locked
+        const { encodeGiftCode } = await import('../gift-code');
+        ui.clipboardRead.mockResolvedValue(encodeGiftCode({ name: 'Gift', specie: 'Charmander', color: 'generation 1', form: 'Charmander' }));
+        await ui.commands.get('pokemon-pets.importPokemon')!();
+        ui.quickPick.mockResolvedValueOnce('generation 1').mockImplementationOnce(async (items: any[]) => items[0]);
+        ui.inputBox.mockResolvedValue('Buddy');
+        await addPet();
+        const offered = ui.quickPick.mock.calls[1][0] as { label: string }[];
+        expect(offered.slice(0, 2).map(i => i.label)).toEqual(['$(lock) Bulbasaur', 'Charmander']);
+        expect(ui.inputBox).not.toHaveBeenCalled();
+
+        ui.quickPick.mockResolvedValueOnce('generation 1').mockImplementationOnce(async (items: any[]) => items[1]);
+        await addPet();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(JSON.parse(fs.readFileSync(file, 'utf8')).pets.map((p: any) => p.name)).toEqual(['Gift', 'Buddy']);
+    });
+
+    it('keeps Rare Candy out of the shop, limits plants, and caps wild gold', async () => {
+        const save = new Save();
+        save.money = 5000;
+        const plant = { x: 0, y: 0, plantId: 'oran_berry_plant', phase: 0, phaseStartTime: new Date().toISOString() };
+        save.plants = Array.from({ length: 100 }, () => ({ ...plant }));
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.onMessage!({ type: 'init' });
+        ui.post.mockClear();
+
+        await ui.onMessage!({ type: 'buy_consumable', consumableId: 'candy', quantity: 1 });
+        expect(ui.post).not.toHaveBeenCalled();
+
+        // An older garden keeps all of its plants but cannot grow further
+        await ui.onMessage!({ type: 'add_plant', plantId: 'oran_berry_plant', x: 0, y: 0 });
+        expect(ui.post).toHaveBeenCalledWith({ type: 'show_message', text: 'You can only grow 12 plants!' });
+
+        for (let i = 0; i < 10; i++) { await ui.onMessage!({ type: 'wild_pokemon_caught' }); }
+        expect(ui.post).toHaveBeenCalledWith({ type: 'show_message', text: expect.stringContaining('daily limit') });
+
+        await vi.advanceTimersByTimeAsync(500);
+        const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+        expect(disk.plants).toHaveLength(100);
+        expect(disk.wildGold.amount).toBe(300);
+        expect(disk.progress.counters.wildCaught).toBe(10);
+        expect(disk.inventory.candy).toBeUndefined();
+    });
+
+    it('preserves cards across export and import, and migrates imports without them', async () => {
+        const save = new Save();
+        save.cards = {
+            owned: { 'eevee:HR': 2 }, seen: { 'eevee:HR': 1, 'riolu:C': 1 },
+            unlockedLines: { eevee: 1, riolu: 1 }, packsOpened: 7, freePacks: 1,
+        };
+        fs.writeFileSync(file, JSON.stringify(save));
+        extension.activate(context);
+        await ui.commands.get('pokemon-pets.exportSave')!();
+        const exported = ui.clipboardWrite.mock.calls[0][0] as string;
+
+        const old = JSON.parse(exported);
+        delete old.cards;
+        old.pets = [{ name: 'Old', specie: 'Shinx', color: 'generation 4' }];
+        ui.clipboardRead.mockResolvedValue(JSON.stringify(old));
+        await ui.commands.get('pokemon-pets.importSave')!();
+        expect(JSON.parse(fs.readFileSync(file, 'utf8')).cards).toEqual({
+            owned: {}, seen: {}, unlockedLines: { shinx: 1 }, packsOpened: 0, freePacks: 3,
+        });
+
+        ui.clipboardRead.mockResolvedValue(exported);
+        await ui.commands.get('pokemon-pets.importSave')!();
+        expect(JSON.parse(fs.readFileSync(file, 'utf8')).cards).toEqual(save.cards);
+    });
+
     it('rejects unrelated JSON imports instead of clearing the game', async () => {
         writeGame();
         extension.activate(context);

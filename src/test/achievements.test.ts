@@ -115,6 +115,15 @@ describe('metrics & unlocking', () => {
         expect(metrics.eeveeFormsOwned).toBe(2);
     });
 
+    it('counts cards and Rare Candies together, starting from candies already fed', () => {
+        const save = new Save();
+        save.progress.counters = { candyFed: 24 };
+        expect(computeMetrics(save).levelItemsUsed).toBe(24);
+        expect(evaluateUnlocks(save).map(a => a.id)).not.toContain('plain');
+        save.progress.counters.cardsUsed = 1;
+        expect(evaluateUnlocks(save).map(a => a.id)).toContain('plain');
+    });
+
     it('counts all 8 eeveelutions', () => {
         const save = freshSave();
         for (const form of EEVEELUTIONS) { save.progress.formsOwned[form] = 1; }

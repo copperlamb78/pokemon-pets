@@ -22,6 +22,7 @@ export type Consumable = {
     restoreHp?: number;
     restoreStamina?: number;
     friendshipGain?: number; // Amount of friendship gained when consumed
+    notForSale?: true; // Earned in play only - the shop neither lists nor sells it
 };
 
 export type PlantType = {
@@ -50,7 +51,7 @@ export type PlantType = {
 export const EVERSTONE_ID = 'everstone';
 
 export const Consumables: Consumable[] = [
-    { id: 'candy', name: 'Rare Candy', price: 100, description: 'Feed to a Pokémon to help it grow.', category: 'candy', friendshipGain: 5 },
+    { id: 'candy', name: 'Rare Candy', price: 100, description: 'A wild card: raises any Pokémon by one level.', category: 'candy', friendshipGain: 5, notForSale: true },
     { id: 'oran_berry', name: 'Oran Berry', price: 30, description: 'Restores HP and stamina.', category: 'food', restoreHp: 10, restoreStamina: 15, friendshipGain: 2 },
     { id: 'razz_berry', name: 'Razz Berry', price: 50, description: 'A tangy berry that restores HP and stamina.', category: 'food', restoreHp: 10, restoreStamina: 20, friendshipGain: 1 },
     { id: 'maranga_berry', name: 'Maranga Berry', price: 100, description: 'A rich berry that greatly restores HP and stamina.', category: 'food', restoreHp: 0, restoreStamina: 50, friendshipGain: 4 },
@@ -67,20 +68,20 @@ export const Consumables: Consumable[] = [
     { id: 'shiny_stone', name: 'Shiny Stone', price: 1200, description: 'A stone that shines brilliantly.', category: 'stone' },
     { id: 'ice_stone', name: 'Ice Stone', price: 1000, description: 'A stone that feels cold to the touch.', category: 'stone' },
     { id: EVERSTONE_ID, name: 'Everstone', price: 500, description: 'A held stone that prevents evolution until removed.', category: 'stone' },
-    { id: 'growth_mulch', name: 'Growth Mulch', price: 200, description: 'Reduces growth time by 25% for 1 hour.', category: 'mulch' },
+    { id: 'growth_mulch', name: 'Growth Mulch', price: 200, description: 'Reduces growth time by 25% for 4 hours.', category: 'mulch' },
     { id: 'damp_mulch', name: 'Damp Mulch', price: 200, description: 'Increases harvest yield by 1. Consumed after one harvest.', category: 'mulch' },
     { id: 'gooey_mulch', name: 'Gooey Mulch', price: 300, description: 'Grants 1 extra regrow. Single-harvest only, one use.', category: 'mulch' },
 ];
 
 export const PlantTypes: PlantType[] = [
     {
-        id: 'oran_berry_plant', name: 'Oran Berry Seed', price: 350, description: 'Grows Oran Berries. Regrows after each harvest!', producesId: 'oran_berry', harvestType: 'repeatable', growthHours: [0.1, 0.2, 0.2, 0.3, 0.2], minFruits: 1, maxFruits: 3, size: [16, 32], spriteOffset: [0, 0], phaseStep: [16, 0],
+        id: 'oran_berry_plant', name: 'Oran Berry Seed', price: 350, description: 'Grows Oran Berries. Regrows after each harvest!', producesId: 'oran_berry', harvestType: 'repeatable', growthHours: [0.4, 0.8, 0.8, 1.2, 0.8], minFruits: 1, maxFruits: 3, size: [16, 32], spriteOffset: [0, 0], phaseStep: [16, 0],
     },
     {
-        id: 'razz_berry_plant', name: 'Razz Berry Seed', price: 400, description: 'Grows Razz Berries. Regrows after each harvest!', producesId: 'razz_berry', harvestType: 'repeatable', growthHours: [0.1, 0.2, 0.2, 0.3, 0.2], minFruits: 1, maxFruits: 3, size: [16, 32], spriteOffset: [0, 32], phaseStep: [16, 0],
+        id: 'razz_berry_plant', name: 'Razz Berry Seed', price: 400, description: 'Grows Razz Berries. Regrows after each harvest!', producesId: 'razz_berry', harvestType: 'repeatable', growthHours: [0.4, 0.8, 0.8, 1.2, 0.8], minFruits: 1, maxFruits: 3, size: [16, 32], spriteOffset: [0, 32], phaseStep: [16, 0],
     },
     {
-        id: 'maranga_berry_plant', name: 'Maranga Berry Seed', price: 500, description: 'Grows Maranga Berries. One harvest only!', producesId: 'maranga_berry', harvestType: 'single', growthHours: [0.2, 0.4, 0.4, 0.6, 0.4], minFruits: 2, maxFruits: 5, size: [16, 32], spriteOffset: [0, 64], phaseStep: [16, 0],
+        id: 'maranga_berry_plant', name: 'Maranga Berry Seed', price: 500, description: 'Grows Maranga Berries. One harvest only!', producesId: 'maranga_berry', harvestType: 'single', growthHours: [0.8, 1.6, 1.6, 2.4, 1.6], minFruits: 2, maxFruits: 5, size: [16, 32], spriteOffset: [0, 64], phaseStep: [16, 0],
     },
 ];
 

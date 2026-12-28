@@ -1,5 +1,28 @@
 # Change Log
 
+## [v1.6.0] - Cards
+
+### New Features
+
+- **Card packs** - Buy packs of five cards in the Item Shop: a General Pack, or Grass, Fire, Water, and Mystic Packs that favor their own Pokémon. The odds of every card are shown before you buy.
+- **Eight rarities** - From Common to Hyper Rare. Every pack ends with a Rare or better.
+- **Evolve with cards** - Use a card on a Pokémon of the same family to raise its level. Rarer cards give more levels, up to 25 from a single Hyper Rare.
+- **Card Album** - Track all 184 cards and use them from the new entry in the Actions menu.
+- **Species unlocks** - The first card of a Pokémon unlocks it for your team. Pokémon you already have, or had, stay unlocked.
+- **Three free packs** - For every player, new or returning.
+
+### Balance Changes
+
+- **Rare Candy** - Now a wild card: one level for any Pokémon. No longer sold in the shop; earn it from Git pushes, the calendar, and every tenth pack.
+- **Berries** - Plants take four times as long to grow, berries sell for 20% of their price, and you can grow 12 plants at once. Larger gardens keep every plant. Growth Mulch lasts 4 hours.
+- **Wild Pokémon** - Catches pay up to 300 gold per day. Later catches still count toward badges.
+- **Candy badges** - Now count cards and Rare Candies together.
+
+### Improvements
+
+- **Friendship evolutions** - Charizard, Pikachu, and Lucario evolve as soon as friendship is high enough, without another candy.
+- **Pokédex** - No longer opens by itself and covers the animation when a Pokémon evolves.
+
 ## [v1.5.0] - Stability & Performance
 
 ### New Features

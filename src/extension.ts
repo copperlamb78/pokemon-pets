@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
-import { Pokemons, Consumables, PlantTypes, type Consumable, type PlantType } from './game-data';
-import { Decoration, Pet, PetItem, PlantInstance, Save, SAVE_VERSION, VALID_MULCH_IDS, normalizePet, getMaxHp, getMaxStamina } from './models';
+import { Pokemons, Consumables, PlantTypes, type Consumable, type PlantType, type PokemonForm } from './game-data';
+import { Decoration, Pet, PetItem, PlantInstance, Save, SAVE_VERSION, STARTER_PACKS, VALID_MULCH_IDS, MAX_LEVEL, normalizePet, getMaxHp, getMaxStamina } from './models';
 import { encodeGiftCode, decodeGiftCode, sanitizeImportedPet } from './gift-code';
 import { SaveManager, DEFAULT_MAX_POKEMONS, HARD_CAP_POKEMONS, MAX_MONEY } from './save-manager';
 import { WebViewProvider } from './webview-provider';
@@ -10,6 +10,7 @@ import { EvolutionService } from './evolution';
 import { DayNightCycle } from './day-night';
 import { StreakService } from './streak';
 import { CodingRewardsTracker, type CodingRewardsConfig, type RewardEvent } from './coding-rewards';
+import { MAX_ACTIVE_PLANTS, WILD_GOLD_PER_DAY, claimWildGold, getSellPrice, sanitizeWildGold } from './economy';
 import { isReadyForAutoHarvest } from './auto-harvest';
 import { computePlantPhase } from './plant-growth';
 import {
@@ -17,6 +18,7 @@ import {
     calendarRewardForDay, computeMetrics, daysInMonth, evaluateUnlocks,
     monthKey, updateHighWaterMarks,
 } from './achievements';
+import { CARD_FRIENDSHIP, buildCardCatalog, getLineForSpecies, isSpeciesUnlocked, openPack, spendCard } from './cards';
 import { log, setLogSink } from './log';
 import { WindowSession } from './window-session';
 
@@ -31,6 +33,7 @@ let unifiedTickInterval: ReturnType<typeof setInterval> | undefined;
 let unifiedTickCounter = 0;
 let streakToastTimer: ReturnType<typeof setTimeout> | undefined;
 let dailyReminderTimer: ReturnType<typeof setTimeout> | undefined;
+let starterPacksTimer: ReturnType<typeof setTimeout> | undefined;
 let dayNightEnabled = false;
 let autoFeedEnabled = false;
 let gameSession: WindowSession | undefined;
@@ -70,10 +73,8 @@ const HP_DRAIN_AMOUNT = 1;
 const AUTO_FEED_THRESHOLD = 0.25;
 /** Largest money change accepted from a single webview message. */
 const MAX_MONEY_DELTA = 100_000;
-/** Sell-back ratio for consumables. */
-const CONSUMABLE_SELL_RATIO = 0.7;
 /** Milliseconds growth mulch stays active. */
-const GROWTH_MULCH_DURATION_MS = 3_600_000;
+const GROWTH_MULCH_DURATION_MS = 4 * 3_600_000;
 /** Wild-catch reward: 60–100 gold in steps of 5. */
 const WILD_CATCH_BASE_GOLD = 60;
 /** Friendship gained by the pet that catches the thrown ball. */
@@ -90,7 +91,8 @@ const SAVE_BACKUP_MAX_BYTES = 512 * 1024;
 function randomStartingFriendship(): number {
     return 50 + Math.floor(Math.random() * 50);
 }
-/** Upper bounds on placeable entities (protects the save and the renderer). */
+/** Upper bounds on imported entities (protects the save and the renderer).
+ *  Planting stops earlier, at MAX_ACTIVE_PLANTS. */
 const MAX_PLANTS = 100;
 const MAX_DECORATIONS = 500;
 /** Highest decoration price accepted from the webview catalog. */
@@ -161,11 +163,17 @@ function grantGold(amount: number): void {
 
 /**
  * Broadcasts an evolution to the webview, updates telemetry and the pokédex,
- * and optionally shows a toast.
+ * and optionally shows a toast. `passedForms` are the forms the pet went
+ * through on the way: they count as evolutions, but only the last is animated.
  */
-function announceEvolution(petIndex: number, newFormName: string, showToast: boolean): void {
+function announceEvolution(petIndex: number, newFormName: string, showToast: boolean, passedForms: string[] = []): void {
     const pet = saveManager.save.pets[petIndex];
     if (!pet) { return; }
+    for (const passed of passedForms) {
+        telemetry.trackPokemonEvolved(pet.specie);
+        noteFormOwned(passed);
+        addProgress('evolutions');
+    }
     const { form, sprite, spriteSize } = normalizePet(pet);
     webview.postMessage({
         type: 'evolution',
@@ -183,17 +191,25 @@ function announceEvolution(petIndex: number, newFormName: string, showToast: boo
     }
 }
 
-/**
- * Feeds one candy to a pet: levels it up, grows current HP/stamina by the
- * level-up delta, and handles a resulting evolution.
- */
+/** Feeds one candy to a pet and handles a resulting evolution. */
 function applyCandyToPet(petIndex: number, showEvolutionToast: boolean): void {
+    levelUpPet(petIndex, showEvolutionToast, () => {
+        const { newForm } = evolution.feedCandy(petIndex);
+        return newForm ? [newForm] : [];
+    });
+}
+
+/**
+ * Runs a level-up, grows current HP/stamina by the level-up delta, and
+ * announces the evolutions it returns.
+ */
+function levelUpPet(petIndex: number, showEvolutionToast: boolean, levelUp: () => PokemonForm[]): void {
     const pet = saveManager.save.pets[petIndex];
     if (!pet) { return; }
 
     const oldMaxHp = getMaxHp(pet);
     const oldMaxStamina = getMaxStamina(pet);
-    const result = evolution.feedCandy(petIndex);
+    const reached = levelUp().map(form => form.name);
     const newMaxHp = getMaxHp(pet);
     const newMaxStamina = getMaxStamina(pet);
     const hpGain = newMaxHp - oldMaxHp;
@@ -205,8 +221,9 @@ function applyCandyToPet(petIndex: number, showEvolutionToast: boolean): void {
             Math.min(newMaxStamina, (pet.stamina ?? oldMaxStamina) + staminaGain),
         );
     }
-    if (result.evolved && result.newForm) {
-        announceEvolution(petIndex, result.newForm.name, showEvolutionToast);
+    const finalForm = reached.pop();
+    if (finalForm !== undefined) {
+        announceEvolution(petIndex, finalForm, showEvolutionToast, reached);
     }
     webview.postMessage({ type: 'pet_stats', value: buildPetStats() });
 }
@@ -219,7 +236,7 @@ function applyReward(reward: RewardEvent): void {
 
     for (const [idx, amount] of reward.friendship) {
         addFriendship(idx, amount);
-        checkAndHandleHeldItemEvolution(idx);
+        checkAndHandleFriendshipEvolution(idx);
     }
 
     if (reward.candyPetIndex >= 0 && reward.candyPetIndex < saveManager.save.pets.length) {
@@ -315,11 +332,14 @@ function initGame(): void {
     // both sides can never disagree about what an item costs.
     webview.postMessage({
         type: 'catalog',
-        consumables: Consumables.map(c => ({ id: c.id, name: c.name, price: c.price, category: c.category })),
+        consumables: Consumables.map(c => ({ id: c.id, name: c.name, price: c.price, category: c.category, sellPrice: getSellPrice(c), notForSale: c.notForSale })),
         plants: PlantTypes.map(p => ({ id: p.id, name: p.name, price: p.price, harvestType: p.harvestType, growthHours: p.growthHours })),
+        maxPlants: MAX_ACTIVE_PLANTS,
+        cards: buildCardCatalog(),
     });
     webview.postMessage({ type: 'money', value: saveManager.save.money });
     webview.postMessage({ type: 'inventory', value: saveManager.save.inventory });
+    postCards();
 
     // Send day/night tint
     if (config.get<boolean>('dayNightCycle', true)) {
@@ -339,6 +359,10 @@ function initGame(): void {
     }
 
     webview.postMessage({ type: 'init' });
+
+    if (Date.now() - packsPageRequestedAt < PACKS_PAGE_REQUEST_MS) {
+        webview.postMessage({ type: 'open_packs' });
+    }
 }
 
 function loadPet(pet: Pet): void {
@@ -406,7 +430,7 @@ function tickPlants(): void {
             saveManager.updatePlantPhase(i, phase, phaseStartTime);
             webview.postMessage({ type: 'update_plant', index: i, phase });
         }
-        // Expire growth_mulch after 1 hour
+        // Expire growth_mulch
         if (plant.mulch === 'growth_mulch' && plant.mulchAppliedAt) {
             const mulchElapsed = Date.now() - new Date(plant.mulchAppliedAt).getTime();
             if (mulchElapsed >= GROWTH_MULCH_DURATION_MS) {
@@ -519,6 +543,7 @@ function drainStamina(): void {
         const petName = pets[i].name ?? 'A Pokémon';
         saveManager.removePet(i);
         webview.postMessage({ type: 'remove_pet', index: i });
+        postCards();
         vscode.window.showWarningMessage(`💔 ${petName} fainted from exhaustion and left...`);
     }
 
@@ -570,6 +595,7 @@ function autoFeedPets(): void {
             // Auto-feed also grants friendship
             if (consumable.friendshipGain) {
                 addFriendship(i, consumable.friendshipGain);
+                checkAndHandleFriendshipEvolution(i);
             }
 
             break; // one item per pet per tick
@@ -592,9 +618,12 @@ function buildPetStats(): { hp: number; stamina: number; maxHp: number; maxStami
     }));
 }
 
-/** Sends fresh pokédex data to the webview. */
-function refreshPokedex(): void {
-    webview.postMessage({ type: 'pokedex', value: saveManager.save.pets.map(p => ({
+/**
+ * Sends fresh pokédex data to the webview. Only an explicit request opens the
+ * menu - a background refresh must not cover an evolution or another menu.
+ */
+function refreshPokedex(open = false): void {
+    webview.postMessage({ type: 'pokedex', open, value: saveManager.save.pets.map(p => ({
         name: p.name, specie: p.specie, sprite: p.sprite, spriteSize: p.spriteSize,
         candyFed: p.candyFed ?? 0, friendship: p.friendship ?? 0,
         hp: p.hp ?? getMaxHp(p), stamina: p.stamina ?? getMaxStamina(p),
@@ -604,16 +633,19 @@ function refreshPokedex(): void {
 }
 
 /**
- * Checks held-item evolution for a pet and handles the result
- * (evolution animation, messages, etc.). Called after friendship changes.
+ * Checks whether a friendship change completed an evolution and handles the
+ * result (evolution animation, messages, etc.). Held stones go first.
  */
-function checkAndHandleHeldItemEvolution(petIndex: number): void {
+function checkAndHandleFriendshipEvolution(petIndex: number): void {
     const result = evolution.checkHeldItemEvolution(petIndex);
     if (result.evolved && result.newForm) {
         // Held-item evolutions consume the held stone
         addProgress('stoneEvolutions');
         announceEvolution(petIndex, result.newForm.name, true);
+        return;
     }
+    const form = evolution.checkFriendshipEvolution(petIndex);
+    if (form) { announceEvolution(petIndex, form.name, true); }
 }
 
 // ── Settings Sync save backup ───────────────────────────────────────────
@@ -904,10 +936,16 @@ function handleSpawnWildPokemon(): void {
 
 function handleWildPokemonCaught(): void {
     // Compute catch reward server-side (60–100 gold)
-    const catchReward = WILD_CATCH_BASE_GOLD + Math.floor(Math.random() * 9) * 5;
-    saveManager.updateMoney(saveManager.save.money + catchReward);
-    webview.postMessage({ type: 'money', value: saveManager.save.money, reward: catchReward });
-    telemetry.trackGoldEarned(catchReward);
+    // up to the daily limit; later catches still count for badges
+    const rolled = WILD_CATCH_BASE_GOLD + Math.floor(Math.random() * 9) * 5;
+    const catchReward = claimWildGold(saveManager.save, rolled, StreakService.today());
+    if (catchReward > 0) {
+        saveManager.updateMoney(saveManager.save.money + catchReward);
+        webview.postMessage({ type: 'money', value: saveManager.save.money, reward: catchReward });
+        telemetry.trackGoldEarned(catchReward);
+    } else {
+        webview.postMessage({ type: 'show_message', text: `Caught! (${WILD_GOLD_PER_DAY}$ daily limit reached)` });
+    }
     telemetry.trackWildPokemonCaught();
     addProgress('goldEarnedTotal', catchReward);
     bumpProgress('wildCaught');
@@ -918,7 +956,7 @@ function handleBallCaught(message: any): void {
     if (isValidIndex(ballPetIndex) && ballPetIndex < saveManager.save.pets.length) {
         addFriendship(ballPetIndex, BALL_CATCH_FRIENDSHIP);
         // Check if held item evolution triggers from friendship gain
-        checkAndHandleHeldItemEvolution(ballPetIndex);
+        checkAndHandleFriendshipEvolution(ballPetIndex);
         bumpProgress('ballCatches');
     }
 }
@@ -939,8 +977,8 @@ function handlePetsPlayed(message: any): void {
 
     addFriendship(indexA, PLAY_FRIENDSHIP);
     addFriendship(indexB, PLAY_FRIENDSHIP);
-    checkAndHandleHeldItemEvolution(indexA);
-    checkAndHandleHeldItemEvolution(indexB);
+    checkAndHandleFriendshipEvolution(indexA);
+    checkAndHandleFriendshipEvolution(indexB);
     bumpProgress('playdates');
 }
 
@@ -960,6 +998,69 @@ function handleUseCandy(petIndex: unknown, currentCount: number): void {
     }
 
     applyCandyToPet(petIndex, true);
+}
+
+/** Uses one card on a pet of the same line: friendship, levels, evolutions. */
+function handleUseCard(message: any): void {
+    const { cardId, index } = message;
+    if (typeof cardId !== 'string' || !isValidIndex(index)) { return; }
+    const spent = spendCard(saveManager.save, cardId, index);
+    if ('error' in spent) {
+        webview.postMessage({ type: 'card_failed', cardId, index, reason: spent.error });
+        return;
+    }
+
+    // Friendship first, so this card can complete a friendship evolution
+    addFriendship(index, CARD_FRIENDSHIP);
+    levelUpPet(index, true, () => evolution.addLevels(index, spent.levels));
+    bumpProgress('cardsUsed');
+    postCards();
+}
+
+/** Sends the card collection plus the team members cards can be used on. */
+function postCards(): void {
+    const { owned, seen, unlockedLines, freePacks } = saveManager.save.cards;
+    const team = saveManager.save.pets.map((pet, index) => ({
+        index,
+        name: pet.name,
+        lineId: getLineForSpecies(pet.specie)?.id,
+        level: Math.min(pet.candyFed ?? 0, MAX_LEVEL),
+        nextFormLevel: evolution.getNextEvolution(pet)?.nextForm.candyCost,
+    }));
+    webview.postMessage({ type: 'cards', value: { owned, seen, unlockedLines, freePacks, team } });
+}
+
+/** Opens a pack. Everything is on disk before the webview starts the reveal. */
+function handleOpenPack(message: any): void {
+    const { packId } = message;
+    if (typeof packId !== 'string') { return; }
+    const goldBefore = saveManager.save.money;
+    const result = openPack(saveManager.save, packId, { free: message.free === true });
+    if (!result) {
+        webview.postMessage({ type: 'pack_failed', packId });
+        return;
+    }
+
+    const spent = goldBefore - saveManager.save.money;
+    if (spent > 0) {
+        telemetry.trackGoldSpent(spent);
+        addProgress('goldSpentTotal', spent);
+    }
+    evaluateAchievements();
+    saveManager.saveGame();
+
+    webview.postMessage({ type: 'money', value: saveManager.save.money });
+    if (result.bonusCandy > 0) {
+        webview.postMessage({ type: 'inventory', value: saveManager.save.inventory });
+    }
+    postCards();
+    webview.postMessage({
+        type: 'pack_result', packId,
+        cards: result.cards.map(({ lineId, rarity }) => ({ lineId, rarity })),
+        newCardIds: result.newCardIds,
+        unlockedLineIds: result.unlockedLineIds,
+        bonusCandy: result.bonusCandy,
+    });
 }
 
 function handleUseFood(consumable: Consumable, petIndex: unknown, currentCount: number): void {
@@ -987,7 +1088,7 @@ function handleUseFood(consumable: Consumable, petIndex: unknown, currentCount: 
     if (consumable.friendshipGain) {
         addFriendship(petIndex, consumable.friendshipGain);
         // Check if held item evolution triggers from friendship gain
-        checkAndHandleHeldItemEvolution(petIndex);
+        checkAndHandleFriendshipEvolution(petIndex);
     }
 }
 
@@ -1043,7 +1144,7 @@ function handleBuyConsumable(message: any): void {
     const itemId = message.consumableId;
     if (typeof itemId !== 'string') { return; }
     const consumable = ConsumablesMap.get(itemId);
-    if (!consumable) { return; }
+    if (!consumable || consumable.notForSale) { return; }
     const rawQty = message.quantity ?? 1;
     if (!isFiniteNumber(rawQty)) { return; }
     const qty = Math.max(1, Math.min(100, Math.floor(rawQty)));
@@ -1070,7 +1171,7 @@ function handleSellConsumable(message: any): void {
     const owned = saveManager.getConsumableCount(sellId);
     const actualQty = Math.min(sellQty, owned);
     if (actualQty <= 0) { return; }
-    const sellPrice = Math.floor(sellItem.price * CONSUMABLE_SELL_RATIO) * actualQty;
+    const sellPrice = getSellPrice(sellItem) * actualQty;
     saveManager.updateInventory(sellId, owned - actualQty);
     saveManager.updateMoney(saveManager.save.money + sellPrice);
     webview.postMessage({ type: 'money', value: saveManager.save.money });
@@ -1132,13 +1233,13 @@ function handleAddPlant(message: any): void {
     const plantType = PlantTypesMap.get(plantId);
     if (!plantType) { return; }
     if (!isFiniteNumber(message.x) || !isFiniteNumber(message.y)) { return; }
-    if (saveManager.save.plants.length >= MAX_PLANTS) {
+    if (saveManager.save.plants.length >= MAX_ACTIVE_PLANTS) {
         // Reject: the webview appended the pending plant last, so its index
         // equals our current plant count. Re-sync the optimistically
         // deducted balance too.
         webview.postMessage({ type: 'destroy_plant', index: saveManager.save.plants.length });
         webview.postMessage({ type: 'money', value: saveManager.save.money });
-        webview.postMessage({ type: 'show_message', text: 'Too many plants!' });
+        webview.postMessage({ type: 'show_message', text: `You can only grow ${MAX_ACTIVE_PLANTS} plants!` });
         return;
     }
     // Seeds are paid on placement - deduct here (single atomic operation).
@@ -1255,6 +1356,8 @@ const messageHandlers: Record<string, (message: any) => void | Promise<void>> = 
     ball_caught: handleBallCaught,
     pets_played: handlePetsPlayed,
     use_consumable: handleUseConsumable,
+    open_pack: handleOpenPack,
+    use_card: handleUseCard,
     buy_consumable: handleBuyConsumable,
     sell_consumable: handleSellConsumable,
     move_decor: handleMoveDecor,
@@ -1267,7 +1370,8 @@ const messageHandlers: Record<string, (message: any) => void | Promise<void>> = 
     apply_mulch: handleApplyMulch,
     request_rename_pet: () => renamePetCommand(),
     request_rename_specific_pet: handleRenameSpecificPet,
-    request_pokedex: () => refreshPokedex(),
+    request_pokedex: () => refreshPokedex(true),
+    request_cards: () => postCards(),
     request_badges: () => handleRequestBadges(),
     claim_calendar_day: handleClaimCalendarDay,
     unequip_item: handleUnequipItem,
@@ -1288,12 +1392,31 @@ async function handleWebviewMessage(message: any): Promise<void> {
 
 // ── Commands ────────────────────────────────────────────────────────────
 
+/** How long a request to show the card packs waits for the view to load. */
+const PACKS_PAGE_REQUEST_MS = 5000;
+let packsPageRequestedAt = 0;
+
+/** Shows a message with a button that opens the shop's card packs. */
+async function offerCardPacks(message: string): Promise<void> {
+    const open = 'Open Card Packs';
+    if (await vscode.window.showInformationMessage(message, open) !== open || !canEditGame()) { return; }
+    // A view that was closed or hidden loads now, and initGame() repeats this
+    packsPageRequestedAt = Date.now();
+    await vscode.commands.executeCommand('pokemon-pets.focus');
+    webview.postMessage({ type: 'open_packs' });
+}
+
 async function addPetCommand(): Promise<void> {
     const revision = ownershipRevision;
     if (saveManager.save.pets.length >= saveManager.maxPokemon) {
         vscode.window.showWarningMessage(
             `You can only summon up to ${saveManager.maxPokemon} Pokémon at once. Remove one first.`,
         );
+        return;
+    }
+
+    if (Object.keys(saveManager.save.cards.unlockedLines).length === 0) {
+        void offerCardPacks('Open a card pack first: the first card of a Pokémon unlocks it.');
         return;
     }
 
@@ -1304,7 +1427,9 @@ async function addPetCommand(): Promise<void> {
     if (generation === undefined) { return; }
     // Menu of selection Pokémon species, showing number of evolutions
     const pokemonItems = Pokemons[generation].map((poke, idx) =>
-        new PetItem(idx, poke.name, `${poke.forms.length} Possible Evolutions`),
+        isSpeciesUnlocked(saveManager.save.cards, poke.name)
+            ? new PetItem(idx, poke.name, `${poke.forms.length} Possible Evolutions`)
+            : new PetItem(idx, `$(lock) ${poke.name}`, 'Locked - find one of its cards'),
     );
     const selectedPokemon = await vscode.window.showQuickPick(pokemonItems, {
         title: 'Select a Pokémon',
@@ -1312,6 +1437,10 @@ async function addPetCommand(): Promise<void> {
     });
     if (selectedPokemon === undefined) { return; }
     const pokemonData = Pokemons[generation][selectedPokemon.index];
+    if (!isSpeciesUnlocked(saveManager.save.cards, pokemonData.name)) {
+        void offerCardPacks(`${pokemonData.name} is locked. Its first card unlocks it.`);
+        return;
+    }
 
     // Only allow adding base forms (candyCost === 0); evolutions are earned in-game
     const baseForms = pokemonData.forms
@@ -1377,6 +1506,7 @@ async function addPetCommand(): Promise<void> {
     telemetry.trackPokemonAdded(pokemonData.name);
     noteFormOwned(formData.name);
     bumpProgress('petsSummoned');
+    postCards();
     vscode.window.showInformationMessage(`Say hi to ${name} the ${formData.name}!`);
 }
 
@@ -1397,6 +1527,7 @@ async function removePetCommand(): Promise<void> {
     if (!canEditGame() || revision !== ownershipRevision || saveManager.save.pets[selected.index] !== pets[selected.index]) { return; }
     saveManager.removePet(selected.index);
     webview.postMessage({ type: 'remove_pet', index: selected.index });
+    postCards();
     vscode.window.showInformationMessage('Bye ' + selected.label + '!');
 }
 
@@ -1562,6 +1693,14 @@ function sanitizeImportedSave(clipText: string): Save {
             lastSessionDate: typeof t.lastSessionDate === 'string' ? t.lastSessionDate.slice(0, 10) : '',
         };
     }
+    // Drop the fresh-game cards when the import predates the card system, so
+    // replaceSave() migrates it from its own pets. Repair also happens there.
+    if (imported.cards === undefined) {
+        delete (sanitized as Partial<Save>).cards;
+    } else {
+        sanitized.cards = imported.cards;
+    }
+    sanitized.wildGold = sanitizeWildGold(imported.wildGold);
     if (typeof imported.autoFeed === 'boolean') {
         sanitized.autoFeed = imported.autoFeed;
     }
@@ -1638,6 +1777,7 @@ async function importPokemonCommand(): Promise<void> {
     telemetry.trackPokemonAdded(pet.specie);
     noteFormOwned(pet.form ?? pet.specie);
     bumpProgress('petsSummoned');
+    postCards();
     webview.postMessage({ type: 'pet_stats', value: buildPetStats() });
     vscode.window.showInformationMessage(`🎁 ${pet.name} joined your team!`);
 }
@@ -1790,6 +1930,7 @@ export function activate(context: vscode.ExtensionContext): void {
             saveManager.readOnly = true;
             clearTimeout(streakToastTimer);
             clearTimeout(dailyReminderTimer);
+            clearTimeout(starterPacksTimer);
             webview.postMessage({ type: 'session_state', readOnly: true });
             return true;
         },
@@ -1886,6 +2027,15 @@ export function activate(context: vscode.ExtensionContext): void {
                     '📅 Your daily reward is ready - open Badges from the Actions menu to claim it!',
                 );
             }, 5000);
+        }
+
+        // Tell new and migrated players about their packs until one is opened
+        const { freePacks, packsOpened } = saveManager.save.cards;
+        if (freePacks >= STARTER_PACKS && packsOpened === 0) {
+            starterPacksTimer = setTimeout(() => {
+                starterPacksTimer = undefined;
+                void offerCardPacks(`🃏 You have ${freePacks} free card packs! Cards unlock and evolve Pokémon.`);
+            }, 3500);
         }
         sessionStarted = true;
     }
@@ -1987,6 +2137,8 @@ export async function deactivate(): Promise<void> {
         clearTimeout(dailyReminderTimer);
         dailyReminderTimer = undefined;
     }
+    clearTimeout(starterPacksTimer);
+    starterPacksTimer = undefined;
     stopUnifiedTick();
     try {
         if (saveManager?.flushSave()) { await syncSaveBackup(); }
