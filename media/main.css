@@ -1226,16 +1226,375 @@ body[cursor="none"] {
 
 /* Card packs, pack opening & card album */
 #cardAlbum,
-#packOpening {
+#packOpening,
+#battleMenu {
     width: 300px;
     height: 340px;
     container: game-menu / inline-size;
 }
 
 #cardAlbumContent,
-#packOpeningContent {
+#packOpeningContent,
+#battleContent {
     flex: 1 1 auto;
     min-height: 0;
+}
+
+/* Auto Battle */
+#battleStatus {
+    font-size: 13px;
+    color: var(--text);
+}
+
+.battleEmpty,
+.battleError {
+    font-size: 12px;
+    text-align: center;
+    padding: 6px;
+}
+
+.battleError {
+    color: #b81d1d;
+}
+
+.battleLobbyMeta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 11px;
+    margin-bottom: 5px;
+    color: #4a4a4a;
+}
+
+.battleRecordBadge {
+    font-weight: bold;
+    color: #2c2419;
+}
+
+.battleStreakBadge {
+    color: #5a4630;
+}
+
+.battleStreakBadge.active {
+    color: #b85d00;
+    font-weight: bold;
+}
+
+.battleStaminaNote {
+    color: #6b4e2e;
+}
+
+.battleDiffRow {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.battleDiffBtn[active] {
+    background: #88744ece;
+    color: #fff;
+}
+
+.battleSectionLabel {
+    font-size: 12px;
+    margin: 4px 0;
+    color: #4a4a4a;
+}
+
+.battleTeamList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.battleTeamCard {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border: 1px solid #88744e88;
+    border-radius: 5px;
+    background: #ffffff44;
+    width: 100%;
+    box-sizing: border-box;
+    text-align: left;
+    font-family: Pokemon, sans-serif;
+}
+
+.battleTeamPick {
+    cursor: pointer;
+    opacity: 0.68;
+}
+
+.battleTeamPick:hover:not(:disabled) {
+    background: #ffffff77;
+    opacity: 0.9;
+}
+
+.battleTeamPick.selected {
+    border-color: #3fa34d;
+    background: #3fa34d28;
+    opacity: 1;
+}
+
+.battleTeamPick:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.battleOrderBadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #88744e66;
+    color: #fff;
+    font-size: 10px;
+    flex-shrink: 0;
+}
+
+.battleTeamPick.selected .battleOrderBadge {
+    background: #3fa34d;
+}
+
+.battleTeamInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.battleTeamName,
+.battleFighterName {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: #202020;
+}
+
+.battleTeamMeta,
+.battleHpText,
+.battleSideLabel {
+    font-size: 11px;
+    color: #4a4a4a;
+}
+
+.battleGroupDot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #9c7ae8;
+    flex-shrink: 0;
+}
+
+.battleGroupDot[group="grass"] { background: #3fa34d; }
+.battleGroupDot[group="fire"] { background: #e05232; }
+.battleGroupDot[group="water"] { background: #3484e0; }
+.battleGroupDot[group="mystic"] { background: #9c7ae8; }
+
+.battleArena {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.battleFighterSlot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 4px;
+    border: 1px solid #88744e88;
+    border-radius: 6px;
+    background: #ffffff55;
+    min-width: 0;
+}
+
+.battleSpriteWrap {
+    position: relative;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.battleSprite {
+    object-fit: none;
+    object-position: 0 0;
+    flex-shrink: 0;
+    image-rendering: pixelated;
+}
+
+.battleSprite.fainted {
+    opacity: 0.35;
+    filter: grayscale(1);
+}
+
+.battleSprite.lunge-right {
+    animation: battleLungeRight 220ms ease-out;
+}
+
+.battleSprite.lunge-left {
+    animation: battleLungeLeft 220ms ease-out;
+}
+
+.battleSprite.hit-shake {
+    animation: battleHitShake 260ms ease-in-out;
+}
+
+@keyframes battleLungeRight {
+    0% { transform: translateX(0); }
+    45% { transform: translateX(10px) scale(1.06); }
+    100% { transform: translateX(0); }
+}
+
+@keyframes battleLungeLeft {
+    0% { transform: translateX(0); }
+    45% { transform: translateX(-10px) scale(1.06); }
+    100% { transform: translateX(0); }
+}
+
+@keyframes battleHitShake {
+    0% { transform: translateX(0); filter: none; }
+    25% { transform: translateX(-5px); filter: brightness(1.3) sepia(1) hue-rotate(-50deg) saturate(4); }
+    50% { transform: translateX(5px); filter: brightness(1.3) sepia(1) hue-rotate(-50deg) saturate(4); }
+    75% { transform: translateX(-3px); }
+    100% { transform: translateX(0); filter: none; }
+}
+
+.battleHitText {
+    position: absolute;
+    top: -6px;
+    right: -10px;
+    font-size: 11px;
+    font-weight: bold;
+    color: #c41e1e;
+    text-shadow: 0 0 2px #fff;
+    animation: battleFloatPop 420ms ease-out forwards;
+}
+
+.battleHitText.heal {
+    color: #1e8c3a;
+}
+
+@keyframes battleFloatPop {
+    0% { transform: translateY(4px) scale(0.9); opacity: 0; }
+    25% { transform: translateY(-2px) scale(1.1); opacity: 1; }
+    100% { transform: translateY(-14px) scale(1); opacity: 0.25; }
+}
+
+.battleTeamDots {
+    display: flex;
+    gap: 3px;
+    margin-top: 2px;
+}
+
+.battleBallDot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid #222;
+    background: linear-gradient(to bottom, #e04838 50%, #f5f5f5 50%);
+    box-sizing: border-box;
+}
+
+.battleBallDot.active {
+    box-shadow: 0 0 0 1px #ffd23c;
+    transform: scale(1.15);
+}
+
+.battleBallDot.fainted {
+    background: #888;
+    border-color: #555;
+    opacity: 0.45;
+}
+
+.battleVs {
+    font-size: 12px;
+    color: #6b4e2e;
+}
+
+.battleHpBar {
+    width: 100%;
+    height: 7px;
+    border-radius: 4px;
+    background: #2b2b2b55;
+    overflow: hidden;
+}
+
+.battleHpFill {
+    height: 100%;
+    transition: width 180ms ease-out;
+    background: #3fa34d;
+}
+
+.battleHpFill[hp-state="mid"] { background: #e0a532; }
+.battleHpFill[hp-state="low"] { background: #c41e1e; }
+
+.battleLog {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    background: #00000022;
+    font-size: 11px;
+    min-height: 54px;
+}
+
+.battleLogLine {
+    color: #222;
+    line-height: 1.25;
+}
+
+.battleBanner {
+    text-align: center;
+    font-size: 20px;
+    padding: 12px 6px;
+    border-radius: 6px;
+    margin-bottom: 8px;
+}
+
+.battleBanner.win {
+    background: #3fa34d44;
+    color: #1c5e27;
+}
+
+.battleBanner.lose {
+    background: #c41e1e33;
+    color: #7d1515;
+}
+
+.battleResultSummary {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    font-size: 13px;
+    color: #222;
+}
+
+.battleResultRow.reward {
+    color: #1c5e27;
+    font-weight: bold;
+}
+
+.battleResultRow.bonus {
+    color: #8a5a00;
+    font-weight: bold;
+}
+
+.battleResultRow.muted {
+    color: #555;
+    font-size: 11px;
+    margin-top: 4px;
 }
 
 .cardNote {

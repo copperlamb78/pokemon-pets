@@ -84,6 +84,10 @@
                         <img src="{media}sprites/ui/cards.png" alt="Card Album">
                         <span>Card Album</span>
                     </button>
+                    <button type="button" id="actionsBattleBtn" class="menuButton">
+                        <img src="{media}sprites/ui/battle.png" alt="Auto Battle">
+                        <span>Auto Battle</span>
+                    </button>
                     <button type="button" id="actionsBadgesBtn" class="menuButton">
                         <img src="{media}sprites/ui/badge.png" alt="Badges">
                         <span>Badges</span>
@@ -165,6 +169,21 @@
                 </div>
             </div>
 
+            <!-- Auto Battle menu -->
+            <div id="battleMenu" class="menu" role="menu">
+                <div class="menuTopBar">
+                    <button id="battleBackBtn" class="menuTopButton">Back</button>
+                    <span id="battleStatus">Auto Battle</span>
+                    <button id="battleCloseBtn" class="menuTopButton">X</button>
+                </div>
+                <div id="battleContent" class="menuContent" scrollable>
+                    <!-- Populated by battle.js -->
+                </div>
+                <div id="battleButtons" class="cardButtonRow">
+                    <!-- Populated by battle.js -->
+                </div>
+            </div>
+
             <!-- Badges & daily calendar menu -->
             <div id="badgesMenu" class="menu" role="menu">
                 <div class="menuTopBar">
@@ -217,5 +236,6 @@
     <script src="{media}decoration/object.js"></script>
     <script src="{media}decoration/plant.js"></script>
     <script src="{media}cards.js"></script>
+    <script src="{media}battle.js"></script>
     <script src="{media}main.js"></script>
 </html>

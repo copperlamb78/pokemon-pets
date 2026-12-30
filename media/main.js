@@ -1587,7 +1587,7 @@ function handleMenuMessage(message) {
     }
 }
 
-const gameMessageHandlers = [handleCardMessage, handleGameMessage, handleSettingsMessage, handleSpawnMessage, handleMenuMessage];
+const gameMessageHandlers = [handleCardMessage, handleBattleMessage, handleGameMessage, handleSettingsMessage, handleSpawnMessage, handleMenuMessage];
 
 window.addEventListener('message', event => { // NOSONAR - VS Code webview; extension host origin differs from webview origin
     const message = event.data;
@@ -1914,7 +1914,7 @@ function wireStaticUiEvents() {
     stopMouse(menus);
     menus.addEventListener('click', () => Menus.close());
     menus.addEventListener('keydown', e => { if (e.key === 'Escape') { Menus.close(); } });
-    for (const id of ['actions', 'store', 'backpack', 'pokedex', 'badgesMenu', 'cardAlbum', 'packOpening']) {
+    for (const id of ['actions', 'store', 'backpack', 'pokedex', 'badgesMenu', 'cardAlbum', 'packOpening', 'battleMenu']) {
         const menu = document.getElementById(id);
         if (!menu) { continue; }
         menu.addEventListener('click', e => e.stopPropagation());
@@ -1935,6 +1935,11 @@ function wireStaticUiEvents() {
     on('cardAlbumBackBtn', () => Menus.toggle('actions', true));
     on('cardAlbumCloseBtn', () => Menus.close());
     on('packOpeningCloseBtn', () => Menus.close());
+
+    //Auto Battle menu
+    on('actionsBattleBtn', () => openBattleMenu());
+    on('battleBackBtn', () => Menus.toggle('actions', true));
+    on('battleCloseBtn', () => Menus.close());
 
     //Badges menu
     on('badgesBackBtn', () => Menus.toggle('actions', true));
@@ -1981,6 +1986,7 @@ Menus.onClose = (name) => {
     badgesRequested = false;
     //Leaving the badges menu resets it, so it always reopens fresh
     if (name === 'badgesMenu') { resetBadgesView(); }
+    if (name === 'battleMenu') { resetBattleView(); }
     if (!topBarVisible) {
         setTimeout(() => {
             if (!Menus.current) {

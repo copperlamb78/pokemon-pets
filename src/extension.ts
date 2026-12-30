@@ -19,6 +19,10 @@ import {
     monthKey, updateHighWaterMarks,
 } from './achievements';
 import { CARD_FRIENDSHIP, buildCardCatalog, getLineForSpecies, isSpeciesUnlocked, openPack, spendCard } from './cards';
+import {
+    BATTLE_COOLDOWN_MS, BATTLE_STAMINA_COST, MAX_BATTLE_TEAM_SIZE, buildPlayerRoster,
+    generateEnemyTeam, getStreakGoldBonus, isBattleDifficulty, selectPlayerTeam, simulateBattle,
+} from './battle';
 import { log, setLogSink } from './log';
 import { WindowSession } from './window-session';
 
@@ -1030,6 +1034,128 @@ function postCards(): void {
     webview.postMessage({ type: 'cards', value: { owned, seen, unlockedLines, freePacks, team } });
 }
 
+let lastBattleAt = 0;
+
+/** Sends the player's full roster so they can pick up to 6 Pokémon for battle. */
+function postBattleTeam(): void {
+    const team = buildPlayerRoster(saveManager.save.pets);
+    const remainingMs = Math.max(0, BATTLE_COOLDOWN_MS - (Date.now() - lastBattleAt));
+    const counters = saveManager.save.progress.counters;
+    webview.postMessage({
+        type: 'battle_team',
+        value: {
+            team,
+            maxTeamSize: MAX_BATTLE_TEAM_SIZE,
+            cooldownMs: remainingMs,
+            staminaCost: BATTLE_STAMINA_COST,
+            record: {
+                fought: counters.battlesFought ?? 0,
+                won: counters.battlesWon ?? 0,
+            },
+            streak: {
+                current: counters.battleWinStreak ?? 0,
+                best: counters.battleBestStreak ?? 0,
+            },
+        },
+    });
+}
+
+/** Runs an auto-battle server-side, persists rewards, and returns the turn log for playback. */
+function handleStartBattle(message: any): void {
+    if (saveManager.save.pets.length === 0) {
+        webview.postMessage({ type: 'battle_failed', reason: 'no_pets' });
+        return;
+    }
+    const elapsed = Date.now() - lastBattleAt;
+    if (lastBattleAt > 0 && elapsed < BATTLE_COOLDOWN_MS) {
+        webview.postMessage({ type: 'battle_failed', reason: 'cooldown', retryInMs: BATTLE_COOLDOWN_MS - elapsed });
+        return;
+    }
+
+    const difficulty = isBattleDifficulty(message.difficulty) ? message.difficulty : 'normal';
+    const playerTeam = selectPlayerTeam(
+        saveManager.save.pets,
+        Array.isArray(message.teamIndices) ? message.teamIndices : undefined,
+    );
+    if (playerTeam.length === 0) {
+        webview.postMessage({ type: 'battle_failed', reason: 'no_pets_selected' });
+        return;
+    }
+    const enemyTeam = generateEnemyTeam(playerTeam, difficulty);
+    const result = simulateBattle(playerTeam, enemyTeam, difficulty);
+
+    lastBattleAt = Date.now();
+
+    const counters = saveManager.save.progress.counters;
+    const prevStreak = counters.battleWinStreak ?? 0;
+    let currentStreak = 0;
+    let streakBonusGold = 0;
+    if (result.winner === 'player') {
+        currentStreak = prevStreak + 1;
+        counters.battleWinStreak = currentStreak;
+        counters.battleBestStreak = Math.max(counters.battleBestStreak ?? 0, currentStreak);
+        streakBonusGold = getStreakGoldBonus(currentStreak);
+    } else {
+        counters.battleWinStreak = 0;
+    }
+
+    const totalGold = result.rewards.gold + streakBonusGold;
+    if (totalGold > 0) {
+        saveManager.updateMoney(saveManager.save.money + totalGold);
+        telemetry.trackGoldEarned(totalGold);
+        addProgress('goldEarnedTotal', totalGold);
+    }
+    if (result.rewards.bonusPack > 0) {
+        saveManager.save.cards.freePacks += result.rewards.bonusPack;
+    }
+    if (result.rewards.bonusCandy > 0) {
+        const currentCandy = saveManager.save.inventory.candy ?? 0;
+        saveManager.updateInventory('candy', currentCandy + result.rewards.bonusCandy);
+    }
+    for (const fighter of playerTeam) {
+        if (fighter.petIndex !== undefined) {
+            const pet = saveManager.save.pets[fighter.petIndex];
+            if (pet) {
+                const maxHp = getMaxHp(pet);
+                const maxStamina = getMaxStamina(pet);
+                const currentHp = pet.hp ?? maxHp;
+                const currentStamina = pet.stamina ?? maxStamina;
+                saveManager.updatePetStats(fighter.petIndex, currentHp, Math.max(0, currentStamina - BATTLE_STAMINA_COST));
+            }
+            addFriendship(fighter.petIndex, result.rewards.friendship);
+            checkAndHandleFriendshipEvolution(fighter.petIndex);
+        }
+    }
+    addProgress('battlesFought');
+    if (result.winner === 'player') {
+        addProgress('battlesWon');
+    }
+    evaluateAchievements();
+    saveManager.scheduleSave();
+
+    webview.postMessage({ type: 'money', value: saveManager.save.money });
+    webview.postMessage({ type: 'pet_stats', value: buildPetStats() });
+    if (result.rewards.bonusCandy > 0) {
+        webview.postMessage({ type: 'inventory', value: saveManager.save.inventory });
+    }
+    if (result.rewards.bonusPack > 0) {
+        postCards();
+    }
+    postBattleTeam();
+    webview.postMessage({
+        type: 'battle_result',
+        value: {
+            ...result,
+            streak: {
+                current: currentStreak,
+                best: counters.battleBestStreak ?? 0,
+                previous: prevStreak,
+                bonusGold: streakBonusGold,
+            },
+        },
+    });
+}
+
 /** Opens a pack. Everything is on disk before the webview starts the reveal. */
 function handleOpenPack(message: any): void {
     const { packId } = message;
@@ -1372,6 +1498,8 @@ const messageHandlers: Record<string, (message: any) => void | Promise<void>> = 
     request_rename_specific_pet: handleRenameSpecificPet,
     request_pokedex: () => refreshPokedex(true),
     request_cards: () => postCards(),
+    request_battle_team: () => postBattleTeam(),
+    start_battle: handleStartBattle,
     request_badges: () => handleRequestBadges(),
     claim_calendar_day: handleClaimCalendarDay,
     unequip_item: handleUnequipItem,
